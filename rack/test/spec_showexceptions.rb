@@ -26,6 +26,23 @@ describe Rack::ShowExceptions do
     res.should =~ /ShowExceptions/
   end
 
+  it "catches exceptions for a request with an invalid Host" do
+    # Rails LTS: Request#host is nil for an invalid Host since our CVE-2026-34835 backport
+    res = nil
+
+    req = Rack::MockRequest.new(
+      show_exceptions(
+        lambda{|env| raise RuntimeError }
+    ))
+
+    lambda{
+      res = req.get("/", "HTTP_ACCEPT" => "text/html", "HTTP_HOST" => "legit.com\nevil.com")
+    }.should.not.raise
+
+    res.status.should.equal 500
+    res.should =~ /RuntimeError/
+  end
+
   it "responds with plain text on AJAX requests accepting anything but HTML" do
     res = nil
 

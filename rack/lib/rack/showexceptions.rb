@@ -227,7 +227,7 @@ TEMPLATE = <<'HTML'
     </td>
   </tr><tr>
     <th>Web</th>
-    <td><code><%=h req.request_method %> <%=h(req.host + path)%></code></td>
+    <td><code><%=h req.request_method %> <%=h(req.host.to_s + path)%></code></td>
   </tr></table>
 
   <h3>Jump to:</h3>
