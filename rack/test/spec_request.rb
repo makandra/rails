@@ -229,6 +229,32 @@ describe Rack::Request do
     req.base_url.should.equal "http://example.org"
   end
 
+  should "accept only valid IPv6 addresses in square brackets" do
+    # Rails LTS: cases from rack/rack@0c12d957 plus a few of our own, including
+    # bracketed hosts that passed our CVE-2026-34835 backport before it matched
+    # IPv6 strictly
+    { "[::1]:3000" => "[::1]",
+      "[2001:db8::1]" => "[2001:db8::1]",
+      "[fe80::1%25eth0]" => "[fe80::1%25eth0]",
+      "[1111:2222:3333:4444:5555:6666:123.123.123.123]:47011" => "[1111:2222:3333:4444:5555:6666:123.123.123.123]"
+    }.each do |host_header, host|
+      req = Rack::Request.new \
+        Rack::MockRequest.env_for("/", "HTTP_HOST" => host_header)
+      req.host.should.equal host
+      req.host_with_port.should.equal host_header
+    end
+
+    ["[0]", "[:::]", "[1111:2222:3333:4444:5555:6666:7777:88888]",
+     "[<script>alert(1)</script>]", "[x@evil.com]:8080", "[evil.com/path]"].each do |bad|
+      req = Rack::Request.new \
+        Rack::MockRequest.env_for("/", "HTTP_HOST" => bad)
+      req.host.should.be.nil
+      req.host_with_port.should.be.nil
+      req.base_url.should.equal "http://example.org"
+      req.url.should.equal "http://example.org/"
+    end
+  end
+
   should "keep host, host_with_port, port, base_url and url for a valid Host with port" do
     req = Rack::Request.new \
       Rack::MockRequest.env_for("/foo?bar=1", "HTTP_HOST" => "www.example.com:8080")

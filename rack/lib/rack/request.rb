@@ -111,12 +111,36 @@ module Rack
       end
     end
 
+    # Rails LTS: a strict IPv6 address, as in Rack 3 (rack/rack@0c12d957).
+    # Accepting anything between square brackets let invalid hosts through.
+    ipv6 = Regexp.union(
+      /(?:[0-9A-Fa-f]{1,4}:){7}
+       [0-9A-Fa-f]{1,4}/x,
+      /(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)? ::
+       (?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?/x,
+      /(?:[0-9A-Fa-f]{1,4}:){6,6}
+       \d+\.\d+\.\d+\.\d+/x,
+      /(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)? ::
+       (?:[0-9A-Fa-f]{1,4}:)*
+       \d+\.\d+\.\d+\.\d+/x,
+      /[Ff][Ee]80
+       (?::[0-9A-Fa-f]{1,4}){7}
+       %[-0-9A-Za-z._~]+/x,
+      /[Ff][Ee]80:
+       (?:
+         (?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)? ::
+         (?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?
+         |
+         :(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?
+       )?
+       :[0-9A-Fa-f]{1,4}%[-0-9A-Za-z._~]+/x)
+
     # Taken from newer Racks (named captures replaced with non-capturing groups for Ruby 1.8 compatibility)
     # Rails LTS: anchored to the whole string (as Rack 3 does), not to a single line
     VALID_HOST = /\A
       (?:
         # An IPv6 address:
-        (?:\[[^\]]*\])
+        (?:\[(?:#{ipv6})\])
         |
         # An IPv4 address:
         (?:[\d\.]+)
