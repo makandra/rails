@@ -115,6 +115,27 @@ describe Rack::Multipart do
     }.should.raise(EOFError)
   end
 
+  # GHSA-p8x9-v4hv-2w4g
+  should "raise an exception if a boundary parameter precedes the one that is parsed" do
+    [
+      'multipart/form-data; boundary=; boundary=AaB03x',
+      'multipart/form-data; boundary=""; boundary=AaB03x',
+      'multipart/form-data; boundary=";boundary=AaB03x"',
+      'multipart/form-data; boundary=",boundary=AaB03x"',
+      'multipart/form-data; boundary=;boundary=AaB03x',
+      "multipart/form-data; boundary=AaB03x; boundary*=utf-8''Zzz",
+      "multipart/form-data; boundary*=utf-8''Zzz; boundary=AaB03x",
+      'multipart/form-data; boundary=AaB03x; boundary*0=Zz; boundary*1=z',
+    ].each do |content_type|
+      env = multipart_fixture(:content_type_and_no_filename)
+      env["CONTENT_TYPE"] = content_type
+      env = Rack::MockRequest.env_for("/", env)
+      lambda {
+        Rack::Multipart.parse_multipart(env)
+      }.should.raise(EOFError)
+    end
+  end
+
   should "parse multipart content when content type present but filename is not" do
     env = Rack::MockRequest.env_for("/", multipart_fixture(:content_type_and_no_filename))
     params = Rack::Multipart.parse_multipart(env)
