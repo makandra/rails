@@ -89,16 +89,16 @@ module Rack
       scheme == 'https'
     end
 
+    # Rails LTS: returns nil for a Host that #host rejects, instead of the raw
+    # value. This completes our backport of CVE-2026-34835 (VALID_HOST) and
+    # mirrors upstream Rack 3's fix for GHSA-2j8w-xcrc-x985.
     def host_with_port
-      if forwarded = @env["HTTP_X_FORWARDED_HOST"]
-        forwarded.split(/,\s?/).last
-      else
-        @env['HTTP_HOST'] || "#{@env['SERVER_NAME'] || @env['SERVER_ADDR']}:#{@env['SERVER_PORT']}"
-      end
+      authority = unvalidated_host_with_port
+      authority unless invalid_host?(authority)
     end
 
     def port
-      if port = host_with_port.split(/:/)[1]
+      if (authority = host_with_port) && (port = authority.split(/:/)[1])
         port.to_i
       elsif port = @env['HTTP_X_FORWARDED_PORT']
         port.to_i
@@ -127,13 +127,28 @@ module Rack
     \z/x
 
     def host
-      host = host_with_port.to_s.gsub(/:\d+\z/, '')
+      host = unvalidated_host_with_port.to_s.gsub(/:\d+\z/, '')
       if host.empty?
         host
       elsif VALID_HOST.match(host)
         host
       end
     end
+
+    def unvalidated_host_with_port
+      if forwarded = @env["HTTP_X_FORWARDED_HOST"]
+        forwarded.split(/,\s?/).last
+      else
+        @env['HTTP_HOST'] || "#{@env['SERVER_NAME'] || @env['SERVER_ADDR']}:#{@env['SERVER_PORT']}"
+      end
+    end
+    private :unvalidated_host_with_port
+
+    def invalid_host?(authority)
+      host = authority.to_s.gsub(/:\d+\z/, '')
+      !host.empty? && !VALID_HOST.match(host)
+    end
+    private :invalid_host?
 
     def script_name=(s); @env["SCRIPT_NAME"] = s.to_s             end
     def path_info=(s);   @env["PATH_INFO"] = s.to_s               end
@@ -305,11 +320,32 @@ module Rack
 
     def base_url
       url = scheme + "://"
-      url << host
 
-      if scheme == "https" && port != 443 ||
-          scheme == "http" && port != 80
-        url << ":#{port}"
+      if host_with_port
+        url << host
+
+        if scheme == "https" && port != 443 ||
+            scheme == "http" && port != 80
+          url << ":#{port}"
+        end
+      else
+        # Rails LTS: for an invalid Host, use the server's own name and port,
+        # as upstream Rack 3 does since its fix for GHSA-2j8w-xcrc-x985.
+        # Servers like Puma and Thin copy SERVER_NAME and SERVER_PORT from the
+        # Host header, so both are validated together; if they are invalid,
+        # the host stays empty, as upstream.
+        server_name = [@env['SERVER_NAME'], @env['SERVER_ADDR']].find { |name| name && !name.empty? }
+        server_port = @env['SERVER_PORT']
+        server_port = nil if server_port && server_port.empty?
+        server_name = nil if invalid_host?(server_port ? "#{server_name}:#{server_port}" : server_name)
+
+        if server_name
+          url << server_name
+          if server_port && (scheme == "https" && server_port.to_i != 443 ||
+              scheme == "http" && server_port.to_i != 80)
+            url << ":#{server_port}"
+          end
+        end
       end
 
       url

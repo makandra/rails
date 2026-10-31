@@ -164,6 +164,81 @@ describe Rack::Request do
     req.host_with_port.should.equal "example.org"
   end
 
+  # GHSA-2j8w-xcrc-x985
+  should "not leak an invalid Host through host_with_port, and fall back to SERVER_NAME in base_url" do
+    ["legit.com\nevil.com", "evil.com<script>", "evil.com@attacker", "evil.com/path", "evil.com#frag", "evil.com?x=1"].each do |host|
+      req = Rack::Request.new \
+        Rack::MockRequest.env_for("/", "HTTP_HOST" => host)
+      req.host.should.be.nil
+      req.host_with_port.should.be.nil
+      req.port.should.equal 80
+      req.base_url.should.equal "http://example.org"
+      req.url.should.equal "http://example.org/"
+    end
+
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("/", "HTTP_HOST" => "good.example", "HTTP_X_FORWARDED_HOST" => "evil.com@attacker")
+    req.host.should.be.nil
+    req.host_with_port.should.be.nil
+    req.base_url.should.equal "http://example.org"
+    req.url.should.equal "http://example.org/"
+
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("/", "HTTP_HOST" => "evil.com@attacker:8080", "SERVER_PORT" => "9292")
+    req.host_with_port.should.be.nil
+    req.port.should.equal 9292
+    req.base_url.should.equal "http://example.org:9292"
+    req.url.should.equal "http://example.org:9292/"
+
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("https://example.org/", "HTTP_HOST" => "legit.com\nevil.com")
+    req.host_with_port.should.be.nil
+    req.base_url.should.equal "https://example.org"
+
+    # Servers like Puma and Thin copy SERVER_NAME and SERVER_PORT from the Host header
+    ["evil.com@attacker", "evil.com/path", "legit.com\nevil.com"].each do |host|
+      req = Rack::Request.new \
+        Rack::MockRequest.env_for("/", "HTTP_HOST" => "#{host}:8080", "SERVER_NAME" => host, "SERVER_PORT" => "8080")
+      req.host_with_port.should.be.nil
+      req.base_url.should.equal "http://"
+      req.url.should.equal "http:///"
+    end
+
+    ["81@evil.com", "8080/evil", "1#x", "1?x"].each do |server_port|
+      req = Rack::Request.new \
+        Rack::MockRequest.env_for("/", "HTTP_HOST" => "legit.com:#{server_port}", "SERVER_NAME" => "legit.com", "SERVER_PORT" => server_port)
+      req.host_with_port.should.be.nil
+      req.base_url.should.equal "http://"
+    end
+
+    # A valid server name and port still work as the fallback
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("/", "HTTP_HOST" => "evil.com@attacker", "SERVER_NAME" => "legit.com", "SERVER_PORT" => "80")
+    req.base_url.should.equal "http://legit.com"
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("https://legit.com/", "HTTP_HOST" => "evil.com@attacker", "SERVER_PORT" => "443")
+    req.base_url.should.equal "https://legit.com"
+    env = Rack::MockRequest.env_for("/", "HTTP_HOST" => "evil.com@attacker", "SERVER_PORT" => "8080")
+    env.delete("SERVER_NAME")
+    env["SERVER_ADDR"] = "10.0.0.1"
+    Rack::Request.new(env).base_url.should.equal "http://10.0.0.1:8080"
+
+    # An empty SERVER_PORT is ignored, as in our Rack 1.6 fork
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("/", "HTTP_HOST" => "evil.com@attacker", "SERVER_PORT" => "")
+    req.base_url.should.equal "http://example.org"
+  end
+
+  should "keep host, host_with_port, port, base_url and url for a valid Host with port" do
+    req = Rack::Request.new \
+      Rack::MockRequest.env_for("/foo?bar=1", "HTTP_HOST" => "www.example.com:8080")
+    req.host.should.equal "www.example.com"
+    req.host_with_port.should.equal "www.example.com:8080"
+    req.port.should.equal 8080
+    req.base_url.should.equal "http://www.example.com:8080"
+    req.url.should.equal "http://www.example.com:8080/foo?bar=1"
+  end
+
   should "parse the query string" do
     req = Rack::Request.new(Rack::MockRequest.env_for("/?foo=bar&quux=bla"))
     req.query_string.should.equal "foo=bar&quux=bla"
