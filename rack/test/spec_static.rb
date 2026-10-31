@@ -1,6 +1,8 @@
 require 'rack/static'
 require 'rack/lint'
 require 'rack/mock'
+require 'tmpdir'
+require 'fileutils'
 
 class DummyApp
   def call(env)
@@ -191,6 +193,62 @@ describe Rack::Static do
     res = request.get('/cgi/assets/images/image.png')
     res.should.be.ok
     res.headers['Cache-Control'].should.be.nil
+  end
+
+  # GHSA-wvg4-6p58-3gh3
+  SECRET_BODY = "<protected>top secret</protected>".freeze
+
+  def with_normalized_app
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "css"))
+      FileUtils.mkdir_p(File.join(dir, "admin"))
+      File.open(File.join(dir, "admin", "secret.html"), "w") { |f| f.write(SECRET_BODY) }
+
+      opts = {
+        :urls => ["/css", "/admin"],
+        :root => dir,
+        :header_rules => [
+          [:all, { 'Cache-Control' => 'public, max-age=100' }],
+          ['/admin/', {
+            'Cache-Control' => 'private, no-store',
+            'X-Frame-Options' => 'DENY'
+          }]
+        ]
+      }
+
+      yield Rack::MockRequest.new(static(DummyApp.new, opts))
+    end
+  end
+
+  def assert_admin_headers_applied(res)
+    res.should.be.ok
+    res.body.should == SECRET_BODY
+    res.headers['Cache-Control'].should == 'private, no-store'
+    res.headers['X-Frame-Options'].should == 'DENY'
+  end
+
+  it "applies admin header rules for a dot-segment path" do
+    with_normalized_app do |request|
+      assert_admin_headers_applied(request.get("/css/../admin/secret.html"))
+    end
+  end
+
+  it "applies admin header rules for a fully encoded dot-segment path" do
+    with_normalized_app do |request|
+      assert_admin_headers_applied(request.get("/css%2F..%2Fadmin%2Fsecret.html"))
+    end
+  end
+
+  it "applies admin header rules for a mixed encoded dot-segment path" do
+    with_normalized_app do |request|
+      assert_admin_headers_applied(request.get("/foo/..%2Fadmin/secret.html"))
+    end
+  end
+
+  it "applies admin header rules when dot segments are percent-encoded" do
+    with_normalized_app do |request|
+      assert_admin_headers_applied(request.get("/css/%2E%2E/admin/secret.html"))
+    end
   end
 
 end

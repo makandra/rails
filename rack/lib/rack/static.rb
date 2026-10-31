@@ -132,7 +132,7 @@ module Rack
     end
 
     def apply_rule(rule, headers)
-      path = ::Rack::Utils.unescape(@path)
+      path = ::Rack::Utils.clean_path_info(::Rack::Utils.unescape(@path))
 
       case rule
       when :all    # All files
