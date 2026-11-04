@@ -2,6 +2,15 @@ require 'abstract_unit'
 
 # You need to start a memcached server inorder to run these tests
 class MemCacheStoreTest < ActionController::IntegrationTest
+  class << self
+    attr_accessor :app_under_test
+  end
+
+  # Rack::Lock in the dispatcher is not reentrant, so another request cannot run inside this one
+  def self.log_out(request)
+    app_under_test.send(:destroy, request.env)
+  end
+
   class TestController < ActionController::Base
     def no_session_access
       head :ok
@@ -23,6 +32,23 @@ class MemCacheStoreTest < ActionController::IntegrationTest
 
     def get_session_id
       render :text => "#{request.session_options[:id]}"
+    end
+
+    def read_session_while_another_request_logs_out
+      session[:foo]
+      MemCacheStoreTest.log_out(request)
+      head :ok
+    end
+
+    def write_session_while_another_request_logs_out
+      session[:foo]
+      MemCacheStoreTest.log_out(request)
+      session[:foo] = "baz"
+      head :ok
+    end
+
+    def get_reset_session_value
+      render :text => "bar: #{session[:bar].inspect}"
     end
 
     def call_reset_session
@@ -165,6 +191,50 @@ class MemCacheStoreTest < ActionController::IntegrationTest
         assert_equal nil, cookies['_session_id']
       end
     end
+
+    def test_session_logged_out_during_a_request_stays_logged_out
+      with_test_route_set do
+        get '/set_session_value'
+        session_id = cookies['_session_id']
+
+        get '/read_session_while_another_request_logs_out'
+        assert_response :success
+
+        cookies['_session_id'] = session_id
+
+        get '/get_session_value'
+        assert_equal 'foo: nil', response.body
+      end
+    end
+
+    def test_session_logged_out_during_a_writing_request_stays_logged_out
+      with_test_route_set do
+        get '/set_session_value'
+        session_id = cookies['_session_id']
+
+        get '/write_session_while_another_request_logs_out'
+        assert_response :success
+
+        cookies['_session_id'] = session_id
+
+        get '/get_session_value'
+        assert_equal 'foo: nil', response.body
+      end
+    end
+
+    def test_session_reset_by_the_request_is_saved_under_the_new_id
+      with_test_route_set do
+        get '/set_session_value'
+        old_session_id = cookies['_session_id']
+
+        get '/call_reset_session'
+        assert_response :success
+        assert_not_equal old_session_id, cookies['_session_id']
+
+        get '/get_reset_session_value'
+        assert_equal 'bar: "baz"', response.body
+      end
+    end
   rescue LoadError, RuntimeError
     $stderr.puts "Skipping MemCacheStoreTest tests. Start memcached and try again."
   end
@@ -179,7 +249,8 @@ class MemCacheStoreTest < ActionController::IntegrationTest
         end
         
         options = { :key => '_session_id', :memcache_server => ENV.fetch('MEMCACHE_HOST', 'localhost') }.merge!(options)
-        @integration_session = open_session(ActionController::Session::MemCacheStore.new(DispatcherApp, options))
+        MemCacheStoreTest.app_under_test = ActionController::Session::MemCacheStore.new(DispatcherApp, options)
+        @integration_session = open_session(MemCacheStoreTest.app_under_test)
         
         yield
       end

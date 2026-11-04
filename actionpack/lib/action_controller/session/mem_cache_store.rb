@@ -4,6 +4,8 @@ begin
   module ActionController
     module Session
       class MemCacheStore < AbstractStore
+        LOADED_SESSION_ID = 'action_controller.session.mem_cache_store.loaded_session_id'.freeze
+
         def initialize(app, options = {})
           # Support old :expires option
           options[:expire_after] ||= options[:expires]
@@ -28,7 +30,11 @@ begin
           def get_session(env, sid)
             sid ||= generate_sid
             begin
-              session = @pool.get(sid) || {}
+              if session = @pool.get(sid)
+                env[LOADED_SESSION_ID] = sid
+              else
+                session = {}
+              end
             rescue MemCache::MemCacheError, Errno::ECONNREFUSED
               session = {}
             end
@@ -38,6 +44,7 @@ begin
           def set_session(env, sid, session_data)
             options = env['rack.session.options']
             expiry  = options[:expire_after] || 0
+            return false if destroyed_since_loaded?(env, sid)
             @pool.set(sid, session_data, expiry)
             return true
           rescue MemCache::MemCacheError, Errno::ECONNREFUSED
@@ -52,6 +59,11 @@ begin
             false
           end
           
+          # Writing back a session that another request deleted, such as on logout,
+          # would restore it.
+          def destroyed_since_loaded?(env, sid)
+            env[LOADED_SESSION_ID] == sid && !@pool.get(sid, true)
+          end
       end
     end
   end
