@@ -28,14 +28,16 @@ begin
 
         private
           def get_session(env, sid)
-            sid ||= generate_sid
             begin
-              if session = @pool.get(sid)
+              if sid and session = @pool.get(sid)
                 env[LOADED_SESSION_ID] = sid
               else
-                session = {}
+                # Rails LTS: keeping an unknown ID would let a request recreate a session
+                # that another request deleted, and a later write would then restore it
+                sid, session = generate_sid, {}
               end
             rescue MemCache::MemCacheError, Errno::ECONNREFUSED
+              sid ||= generate_sid
               session = {}
             end
             [sid, session]

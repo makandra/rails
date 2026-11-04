@@ -235,6 +235,23 @@ class MemCacheStoreTest < ActionController::IntegrationTest
         assert_equal 'bar: "baz"', response.body
       end
     end
+
+    def test_request_with_an_unknown_session_id_gets_a_new_one
+      with_test_route_set do
+        get '/set_session_value'
+        old_session_id = cookies['_session_id']
+
+        get '/call_reset_session'
+        cookies['_session_id'] = old_session_id
+
+        get '/set_session_value'
+        assert_not_equal old_session_id, cookies['_session_id']
+
+        cookies['_session_id'] = old_session_id
+        get '/get_session_value'
+        assert_equal 'foo: nil', response.body
+      end
+    end
   rescue LoadError, RuntimeError
     $stderr.puts "Skipping MemCacheStoreTest tests. Start memcached and try again."
   end
