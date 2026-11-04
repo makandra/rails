@@ -22,6 +22,8 @@ module Rack
     class Memcache < Abstract::ID
       attr_reader :mutex, :pool
 
+      LOADED_SESSION_ID = 'rack.session.memcache.loaded_session_id'.freeze
+
       DEFAULT_OPTIONS = Abstract::ID::DEFAULT_OPTIONS.merge \
         :namespace => 'rack:session',
         :memcache_server => 'localhost:11211'
@@ -48,7 +50,9 @@ module Rack
 
       def get_session(env, sid)
         with_lock(env, [nil, {}]) do
-          unless sid and session = @pool.get(sid)
+          if sid and session = @pool.get(sid)
+            env[LOADED_SESSION_ID] = sid
+          else
             sid, session = generate_sid, {}
             unless /^STORED/ =~ @pool.add(sid, session)
               raise "Session collision on '#{sid.inspect}'"
@@ -63,6 +67,7 @@ module Rack
         expiry = expiry.nil? ? 0 : expiry + 1
 
         with_lock(env, false) do
+          return false if destroyed_since_loaded?(env, session_id)
           @pool.set session_id, new_session, expiry
           session_id
         end
@@ -88,6 +93,13 @@ module Rack
         @mutex.unlock if @mutex.locked?
       end
 
+      private
+
+      # Writing back a session that another request deleted, such as on logout,
+      # would restore it.
+      def destroyed_since_loaded?(env, sid)
+        env[LOADED_SESSION_ID] == sid && !@pool.get(sid, true)
+      end
     end
   end
 end

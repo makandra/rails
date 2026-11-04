@@ -210,6 +210,30 @@ begin
       res2.body.should.equal({ 'counter' => 2 }.inspect)
     end
 
+    it "does not write back a session that another request dropped meanwhile" do
+      pool = Rack::Session::Memcache.new(incrementor)
+      req = Rack::MockRequest.new(pool)
+      drop = Rack::Utils::Context.new(pool, drop_session)
+      drop_meanwhile = Rack::Utils::Context.new(pool, Rack::Lint.new(proc do |env|
+        env['rack.session']['counter']
+        Rack::MockRequest.new(drop).get("/", "HTTP_COOKIE" => env['HTTP_COOKIE'])
+        incrementor.call(env)
+      end))
+
+      res1 = req.get("/")
+      session = (cookie = res1["Set-Cookie"])[session_match]
+      session_id = cookie[session_match, 1]
+
+      res2 = Rack::MockRequest.new(drop_meanwhile).get("/", "HTTP_COOKIE" => cookie)
+      res2["Set-Cookie"].should.equal nil
+      res2.body.should.equal({ 'counter' => 2 }.inspect)
+      pool.pool.get(session_id, true).should.be.nil
+
+      res3 = req.get("/", "HTTP_COOKIE" => cookie)
+      res3["Set-Cookie"][session_match].should.not.equal session
+      res3.body.should.equal({ 'counter' => 1 }.inspect)
+    end
+
     it "updates deep hashes correctly" do
       hash_check = proc do |env|
         session = env['rack.session']
