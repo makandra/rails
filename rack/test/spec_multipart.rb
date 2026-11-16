@@ -369,6 +369,65 @@ describe Rack::Multipart do
     wr.close
   end
 
+  def multipart_with_preamble(preamble)
+    data = preamble + "--AaB03x\r\n" +
+      "Content-Disposition: form-data; name=\"a\"\r\n" +
+      "\r\n" +
+      "b\r\n" +
+      "--AaB03x--\r\n"
+    Rack::MockRequest.env_for("/",
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => Rack::Utils.bytesize(data).to_s,
+      :input => StringIO.new(data))
+  end
+
+  should "reject a preamble of many short lines before the boundary" do
+    env = multipart_with_preamble("\n" * (2 * 1024 * 1024))
+    lambda {
+      Rack::Multipart.parse_multipart(env)
+    }.should.raise(EOFError).message.should.equal "multipart boundary not found within limit"
+  end
+
+  should "reject a preamble just above the limit" do
+    env = multipart_with_preamble("\n" * (1024 * 1024 + 1))
+    lambda {
+      Rack::Multipart.parse_multipart(env)
+    }.should.raise(EOFError).message.should.equal "multipart boundary not found within limit"
+  end
+
+  should "accept a preamble of exactly the limit" do
+    params = Rack::Multipart.parse_multipart(multipart_with_preamble("\n" * (1024 * 1024)))
+    params["a"].should.equal "b"
+  end
+
+  should "accept a short preamble" do
+    preamble = "This is a preamble.\r\n\r\n\n\nIt is ignored.\r\n" +
+      "x--AaB03x\r\nContent-Disposition: form-data; name=\"c\"\r\n\r\nd\r\n"
+    params = Rack::Multipart.parse_multipart(multipart_with_preamble(preamble))
+    params["a"].should.equal "b"
+    params.should.not.include "c"
+  end
+
+  should "accept a preamble of 32 KB" do
+    preamble = "This is a preamble.\r\n" + ("\n" * 32 * 1024)
+    params = Rack::Multipart.parse_multipart(multipart_with_preamble(preamble))
+    params["a"].should.equal "b"
+  end
+
+  should "accept a preamble of 512 KB" do
+    preamble = ("x" * 99 + "\n") * (512 * 1024 / 100)
+    params = Rack::Multipart.parse_multipart(multipart_with_preamble(preamble))
+    params["a"].should.equal "b"
+  end
+
+  should "accept a preamble spanning several reads" do
+    # The first boundary line straddles the end of the first read.
+    preamble = ("preamble line\r\n\n" * 1000) + "--AaB03x-not-the-boundary\r\n"
+    preamble << "x" * (Rack::Multipart::Parser::BUFSIZE - 5 - Rack::Utils.bytesize(preamble) % Rack::Multipart::Parser::BUFSIZE) + "\n"
+    params = Rack::Multipart.parse_multipart(multipart_with_preamble(preamble))
+    params["a"].should.equal "b"
+  end
+
   should "reject excessive mime header size" do
     rd, wr = IO.pipe
     def rd.rewind; end

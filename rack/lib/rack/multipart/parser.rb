@@ -181,16 +181,37 @@ module Rack
         @rx ||= /(?:#{EOL})?#{Regexp.quote(@boundary)}(#{EOL}|--)/n
       end
 
+      # Rails LTS: Limit the total preamble size (CVE-2025-61770). Upstream
+      # Rack 2.2.19 checks 16 KB, but only after its first read of 1 MB, so
+      # its effective limit is max(16 KB, 1 MB buffer). We read in smaller
+      # chunks and limit the preamble to 1 MB directly. We search the buffer
+      # for the boundary line instead of removing each line with gsub!, which
+      # copied the rest of the buffer per line: 1 MB of empty lines now takes
+      # a few milliseconds, not ~2 s.
+      BOUNDARY_START_LIMIT = 1024 * 1024
+
       def fast_forward_to_first_boundary
+        boundary_line = full_boundary
+        preamble_size = 0
         loop do
           content = @io.read(BUFSIZE)
           raise EOFError, "bad content body" unless content
           check_bytes_read(content)
           @buf << content
 
-          while @buf.gsub!(/\A([^\n]*\n)/, '')
-            read_buffer = $1
-            return if read_buffer == full_boundary
+          # @buf always starts at the beginning of a line.
+          pos = 0
+          while i = @buf.index(boundary_line, pos)
+            if i == 0 || @buf[i - 1, 1] == "\n"
+              raise EOFError, "multipart boundary not found within limit" if preamble_size + Utils.bytesize(@buf[0, i]) > BOUNDARY_START_LIMIT
+              @buf.slice!(0, i + boundary_line.size)
+              return
+            end
+            pos = i + 1
+          end
+          if eol = @buf.rindex("\n")
+            preamble_size += Utils.bytesize(@buf.slice!(0, eol + 1))
+            raise EOFError, "multipart boundary not found within limit" if preamble_size > BOUNDARY_START_LIMIT
           end
 
           raise EOFError, "multipart boundary not found within limit" if Utils.bytesize(@buf) >= BUFSIZE
