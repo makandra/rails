@@ -13,7 +13,9 @@ module Rack
     MULTIPART_BOUNDARY = "AaB03x"
     MULTIPART = %r|\Amultipart/.*?boundary(\s*)=\"?([^\";,]+)\"?|ni
     TOKEN = /[^\s()<>,;:\\"\/\[\]?=]+/
-    CONDISP = /Content-Disposition:\s*#{TOKEN}\s*/i
+    # Rails LTS: atomic groups, so that BROKEN does not backtrack quadratically
+    # into TOKEN and the trailing whitespace when the header contains no ";".
+    CONDISP = /Content-Disposition:(?>\s*)(?>#{TOKEN})(?>\s*)/i
     # Rails LTS: quoted strings may not contain a raw CR or LF. Folded header lines are
     # unfolded before matching, so any remaining line break is a header terminator.
     DISPPARM = /;\s*(#{TOKEN})=("(?:\\"|[^"\r\n])*"|#{TOKEN})/

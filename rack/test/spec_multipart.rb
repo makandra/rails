@@ -1093,4 +1093,27 @@ payload\r
     params.keys.should.equal ["upload"]
     params["upload"].should.equal "payload"
   end
+
+  def multipart_env_with_content_disposition(content_disposition)
+    data = "--AaB03x\r\n#{content_disposition}\r\n\r\ncontents\r\n--AaB03x--\r\n"
+    Rack::MockRequest.env_for("/",
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data))
+  end
+
+  should "parse filename from a Content-Disposition header that is not RFC2183 compliant" do
+    env = multipart_env_with_content_disposition('Content-Disposition: form-data; name="files"; filename="x.txt"; foo')
+    params = Rack::Multipart.parse_multipart(env)
+    params["files"][:filename].should.equal "x.txt"
+  end
+
+  should "parse long Content-Disposition headers without a parameter in linear time" do
+    ["Content-Disposition: " + "a" * 60000, "Content-Disposition: a" + " " * 60000].each do |content_disposition|
+      env = multipart_env_with_content_disposition(content_disposition)
+      started = Time.now
+      Rack::Multipart.parse_multipart(env)
+      (Time.now - started).should.be < 1
+    end
+  end
 end
