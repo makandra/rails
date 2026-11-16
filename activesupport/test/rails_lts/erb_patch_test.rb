@@ -1,8 +1,46 @@
 require 'abstract_unit'
 
 class ErbPatchTest < ActiveSupport::TestCase
+  # Marshal.dump of a real DeprecatedInstanceVariableProxy would already call its target, so we
+  # dump this stand-in and swap in the real class name, like an attacker crafting a payload would.
+  class ProxyStandIn
+    def initialize(instance, method)
+      @instance = instance
+      @method = method
+      @var = "@#{method}"
+    end
+  end
+
+  def marshal_symbol(name)
+    Marshal.dump(name.to_sym)[2..-1]
+  end
+
+  def forged_erb
+    erb = ERB.allocate
+    erb.instance_variable_set(:@src, '$erb_gadget_executed = true; "pwned"')
+    erb.instance_variable_set(:@_init, ProxyStandIn.new(ERB, :singleton_class))
+    payload = Marshal.dump(erb).gsub(marshal_symbol(ProxyStandIn.name)) do
+      marshal_symbol(ActiveSupport::Deprecation::DeprecatedInstanceVariableProxy.name)
+    end
+    Marshal.load(payload)
+  end
+
+  def assert_forged_erb_blocked
+    $erb_gadget_executed = nil
+    ActiveSupport::Deprecation.silence do
+      assert_raises(ArgumentError) { yield forged_erb }
+    end
+    assert_nil $erb_gadget_executed
+  end
+
   test "ERB.new result still works" do
     assert_equal "hello", ERB.new("hello").result
+  end
+
+  test "ERB.new def_method still works" do
+    mod = Module.new
+    ERB.new("hello <%= 1 + 2 %>").def_method(mod, 'render')
+    assert_equal "hello 3", Object.new.extend(mod).render
   end
 
   test "uninitialized ERB cannot call result (CVE-2026-41316)" do
@@ -15,5 +53,13 @@ class ErbPatchTest < ActiveSupport::TestCase
     erb = ERB.allocate
     erb.instance_variable_set(:@src, '"hello"')
     assert_raises(ArgumentError) { erb.def_method(Module.new, 'test_method') }
+  end
+
+  test "ERB with a forged init marker cannot call result (CVE-2026-41316)" do
+    assert_forged_erb_blocked { |erb| erb.result }
+  end
+
+  test "ERB with a forged init marker cannot call def_method (CVE-2026-41316)" do
+    assert_forged_erb_blocked { |erb| erb.def_method(Module.new, 'test_method') }
   end
 end
