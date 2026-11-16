@@ -91,4 +91,78 @@ class MimeTypeTest < Test::Unit::TestCase
     assert !(Mime::JS !~ "application/javascript")
     assert Mime::HTML =~ 'application/xhtml+xml'
   end
+
+  def test_unregistered_type_has_no_symbol
+    assert_nil Mime::Type.lookup("x/unregistered").to_sym
+    assert_nil Mime::Type.lookup_by_extension("unregistered").to_sym
+    assert_equal :html, Mime::Type.lookup("text/html").to_sym
+  end
+
+  def test_unregistered_types_compare_by_string
+    assert_equal Mime::Type.lookup("a/x"), Mime::Type.lookup("a/x")
+    assert_equal Mime::Type.lookup("a/x"), "a/x"
+    assert_not_equal Mime::Type.lookup("a/x"), Mime::Type.lookup("b/y")
+    assert_not_equal Mime::Type.lookup("a/x"), Mime::ALL
+    assert_not_equal Mime::ALL, Mime::Type.lookup("a/x")
+    assert_not_equal Mime::HTML, Mime::Type.lookup("a/x")
+    assert_equal Mime::Type.lookup_by_extension("unregistered"), :unregistered
+  end
+
+  def test_registered_types_still_compare_by_symbol
+    assert_equal Mime::Type.lookup("application/xhtml+xml"), :html
+    assert_equal Mime::Type.lookup_by_extension("pdf"), :pdf
+    assert Mime::Type.lookup("text/html").html?
+    assert Mime::Type.lookup_by_extension("pdf").pdf?
+  end
+
+  def test_unregistered_type_does_not_intern_its_string_as_symbol
+    string = "x/lts-#{rand(1_000_000_000)}-#{Process.pid}"
+    assert_not_interned(string) do
+      type = Mime::Type.lookup(string)
+      assert !(type == Mime::ALL)
+      assert !(Mime::ALL == type)
+      assert !(type == Mime::Type.lookup("x/other"))
+      assert !type.html?
+      assert !type.browser_generated?
+      assert !type.verify_request?
+      assert !type.json?
+      type.to_sym
+    end
+  end
+
+  def test_registered_type_equals_strings
+    assert Mime::HTML == 'text/html'
+    assert Mime::HTML == 'html'
+    assert Mime::HTML == 'application/xhtml+xml'
+    assert !(Mime::HTML == 'text/plain')
+    assert 'text/html' == Mime::HTML
+    assert 'html' == Mime::HTML
+  end
+
+  def test_comparing_with_string_does_not_intern_it_as_symbol
+    string = "x/lts-#{rand(1_000_000_000)}-#{Process.pid}"
+    assert_not_interned(string) do
+      assert !(Mime::ALL == string)
+      assert !(Mime::HTML == string)
+      assert !(string == Mime::ALL)
+      assert_equal [string, "text/html"], Mime::Type.parse("#{string}, text/html").map { |type| type.to_s }
+    end
+  end
+
+  def test_unregistered_extension_does_not_intern_its_string_as_symbol
+    extension = "lts#{rand(1_000_000_000)}x#{Process.pid}"
+    assert_not_interned(extension) do
+      type = Mime::Type.lookup_by_extension(extension)
+      assert !(type == Mime::ALL)
+      assert !type.html?
+      assert !type.browser_generated?
+    end
+  end
+
+  private
+
+    def assert_not_interned(string)
+      yield
+      assert !Symbol.all_symbols.any? { |symbol| symbol.to_s == string }, "#{string.inspect} was interned as a Symbol"
+    end
 end

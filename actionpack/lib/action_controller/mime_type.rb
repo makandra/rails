@@ -165,8 +165,11 @@ module Mime
       to_s
     end
     
+    # Rails LTS: Like Rails 3.0+, unregistered types have no symbol. Interning
+    # the (attacker-controlled) type string would leak memory on Ruby < 2.2,
+    # which never frees Symbols (incomplete fix for CVE-2016-0751).
     def to_sym
-      @symbol || @string.to_sym
+      @symbol
     end
 
     def ===(list)
@@ -180,7 +183,7 @@ module Mime
     def ==(mime_type)
       return false if mime_type.blank?
       (@synonyms + [ self ]).any? do |synonym| 
-        synonym.to_s == mime_type.to_s || synonym.to_sym == mime_type.to_sym 
+        synonym.to_s == mime_type.to_s || same_symbol?(synonym, mime_type)
       end
     end
 
@@ -222,6 +225,20 @@ module Mime
     attr_reader :string, :synonyms
 
     private
+      # Rails LTS: Unlike upstream, do not treat two different unregistered
+      # types as equal just because both have a nil symbol, and do not intern
+      # String arguments (e.g. from an Accept header) as Symbols.
+      def same_symbol?(synonym, mime_type)
+        symbol = synonym.to_sym
+        if symbol.nil?
+          false
+        elsif mime_type.is_a?(String)
+          symbol.to_s == mime_type
+        else
+          symbol == mime_type.to_sym
+        end
+      end
+
       def method_missing(method, *args)
         if method.to_s =~ /(\w+)\?$/
           $1.downcase.to_sym == to_sym

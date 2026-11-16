@@ -489,6 +489,29 @@ class MimeControllerTest < ActionController::TestCase
   ensure
     Mime.module_eval { remove_const :REGISTERED if const_defined?(:REGISTERED) }
   end
+
+  def test_unregistered_accept_header_does_not_intern_symbol
+    type = "x/lts-#{rand(1_000_000_000)}-#{Process.pid}"
+    @request.accept = type
+    get :using_defaults
+    assert_response :not_acceptable
+    assert !Symbol.all_symbols.any? { |symbol| symbol.to_s == type }, "#{type.inspect} was interned as a Symbol"
+  end
+
+  def test_unregistered_type_in_accept_list_does_not_intern_symbol
+    type = "x/lts-#{rand(1_000_000_000)}-#{Process.pid}"
+    @request.accept = "#{type}, text/html"
+    get :using_defaults
+    assert_equal "text/html", @response.content_type
+    assert !Symbol.all_symbols.any? { |symbol| symbol.to_s == type }, "#{type.inspect} was interned as a Symbol"
+  end
+
+  def test_unregistered_format_parameter_does_not_intern_symbol
+    format = "lts#{rand(1_000_000_000)}x#{Process.pid}"
+    get :using_defaults, :format => format
+    assert_response :not_acceptable
+    assert !Symbol.all_symbols.any? { |symbol| symbol.to_s == format }, "#{format.inspect} was interned as a Symbol"
+  end
 end
 
 class AbstractPostController < ActionController::Base
