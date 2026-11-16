@@ -97,6 +97,52 @@ class PageCachingTest < ActionController::TestCase
     end
   end
 
+  def test_cache_does_not_escape_cache_directory_into_sibling_directory
+    with_routing do |set|
+      set.draw do |map|
+        map.connect "/page_caching_test/ok/:id", :controller => 'page_caching_test', :action => 'ok'
+      end
+
+      sibling = "#{File.expand_path(FILE_STORE_PATH)}_evil"
+      get :ok, :id => "../../../#{CACHE_DIR}_evil/pwnd"
+
+      assert !File.exist?(sibling)
+      assert Dir[File.join(File.dirname(FILE_STORE_PATH), "**", "*pwnd*")].empty?
+    end
+  end
+
+  def test_cache_page_does_not_write_into_sibling_of_cache_directory
+    sibling = "#{File.expand_path(FILE_STORE_PATH)}_evil"
+
+    ActionController::Base.cache_page("pwnd", "/%2e%2e/#{CACHE_DIR}_evil/pwnd")
+    ActionController::Base.cache_page("pwnd", "/../#{CACHE_DIR}_evil/pwnd")
+    ActionController::Base.cache_page("pwnd", "/../#{CACHE_DIR}")
+
+    assert !File.exist?(sibling)
+    assert !File.exist?("#{File.expand_path(FILE_STORE_PATH)}.html")
+  end
+
+  def test_expire_page_does_not_delete_from_sibling_of_cache_directory
+    sibling = "#{File.expand_path(FILE_STORE_PATH)}_evil"
+    FileUtils.mkdir_p(sibling)
+    File.open("#{sibling}/keep.html", "w") { |f| f.write("keep") }
+    File.open("#{File.expand_path(FILE_STORE_PATH)}.html", "w") { |f| f.write("keep") }
+
+    ActionController::Base.expire_page("/%2e%2e/#{CACHE_DIR}_evil/keep")
+    ActionController::Base.expire_page("/../#{CACHE_DIR}")
+
+    assert File.exist?("#{sibling}/keep.html")
+    assert File.exist?("#{File.expand_path(FILE_STORE_PATH)}.html")
+  end
+
+  def test_cache_page_still_caches_nested_pages_inside_cache_directory
+    ActionController::Base.cache_page("nested", "/some/nested/page")
+    assert_equal "nested", File.read("#{FILE_STORE_PATH}/some/nested/page.html")
+
+    ActionController::Base.expire_page("/some/nested/page")
+    assert !File.exist?("#{FILE_STORE_PATH}/some/nested/page.html")
+  end
+
   def test_page_caching_resources_saves_to_correct_path_with_extension_even_if_default_route
     @params[:format] = 'rss'
     assert_equal '/posts.rss', @rewriter.rewrite(@params)

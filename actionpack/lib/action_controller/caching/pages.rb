@@ -111,7 +111,9 @@ module ActionController #:nodoc:
           def page_cache_path(path)
             normalized_page_cache_directory = File.expand_path(page_cache_directory)
             full_path = File.expand_path(File.join(normalized_page_cache_directory, page_cache_file(path)))
-            if full_path.start_with?(normalized_page_cache_directory)
+            # Rails LTS: compare against the directory with a trailing separator, so that
+            # sibling directories like "public_evil" do not pass the check (CVE-2020-8159)
+            if full_path.start_with?(File.join(normalized_page_cache_directory, ''))
               full_path
             end
           end
