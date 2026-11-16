@@ -12,11 +12,15 @@ module Rack
   # delivery code.
   #
   # In order to take advantage of this middleware, the response body must
-  # respond to +to_path+ and the request must include an X-Sendfile-Type
-  # header. Rack::File and other components implement +to_path+ so there's
-  # rarely anything you need to do in your application. The X-Sendfile-Type
-  # header is typically set in your web servers configuration. The following
-  # sections attempt to document
+  # respond to +to_path+ and the sendfile variation must be configured, either
+  # via the middleware constructor or via the "sendfile.type" key in the Rack
+  # environment. Rack::File and other components implement +to_path+ so there's
+  # rarely anything you need to do in your application. The following
+  # sections attempt to document the web server side of the setup.
+  #
+  # Rails LTS: Like upstream Rack, the X-Sendfile-Type request header is
+  # ignored (see "Security" below). In Rails 3 and later, set
+  # config.action_dispatch.x_sendfile_header to configure the variation.
   #
   # === Nginx
   #
@@ -26,7 +30,7 @@ module Rack
   #
   # The following example shows the Nginx configuration required to create
   # a private "/files/" area, enable X-Accel-Redirect, and pass the special
-  # X-Sendfile-Type and X-Accel-Mapping headers to the backend:
+  # X-Accel-Mapping header to the backend:
   #
   #   location ~ /files/(.*) {
   #     internal;
@@ -50,12 +54,9 @@ module Rack
   # that it maps to. The middleware performs a simple substitution on the
   # resulting path.
   #
-  #  # To enable X-Accel-Redirect, you must configure the middleware explicitly:
+  # To enable X-Accel-Redirect, you must configure the middleware explicitly:
   #
   #   use Rack::Sendfile, "X-Accel-Redirect"
-  #
-  # For security reasons, "X-Accel-Redirect" may not be set via the X-Sendfile-Type header.
-  # The sendfile variation must be set via the middleware constructor.
   #
   # See Also: http://wiki.codemongers.com/NginxXSendfile
   #
@@ -75,10 +76,11 @@ module Rack
   #      )
   #
   #      proxy-core.allow-x-sendfile = "enable"
-  #      proxy-core.rewrite-request = (
-  #        "X-Sendfile-Type" => (".*" => "X-Sendfile")
-  #      )
   #    }
+  #
+  # and configure the middleware explicitly:
+  #
+  #   use Rack::Sendfile, "X-Lighttpd-Send-File"
   #
   # See Also: http://redmine.lighttpd.net/wiki/lighttpd/Docs:ModProxyCore
   #
@@ -91,9 +93,12 @@ module Rack
   # Once the module is compiled and installed, you can enable it using
   # XSendFile config directive:
   #
-  #   RequestHeader Set X-Sendfile-Type X-Sendfile
   #   ProxyPassReverse / http://localhost:8001/
   #   XSendFile on
+  #
+  # and configure the middleware explicitly:
+  #
+  #   use Rack::Sendfile, "X-Sendfile"
   #
   # === Mapping parameter
   #
@@ -109,15 +114,20 @@ module Rack
   #
   # === Security
   #
-  # For security reasons, the X-Sendfile-Type header from HTTP requests may only
-  # be set to "X-Sendfile" or "X-Lighttpd-Send-File". Other values such as
-  # "X-Accel-Redirect" are not permitted to prevent information disclosure
-  # vulnerabilities where attackers could bypass proxy restrictions.
+  # For security reasons, the X-Sendfile-Type header from HTTP requests is
+  # ignored. The sendfile variation must be explicitly configured via the
+  # middleware constructor (or the "sendfile.type" environment key) to prevent
+  # information disclosure vulnerabilities where attackers could bypass proxy
+  # restrictions, learn server paths or poison shared caches.
+  #
+  # Rails LTS: Earlier Rails LTS releases still accepted "X-Sendfile" and
+  # "X-Lighttpd-Send-File" from the X-Sendfile-Type request header. Setups that
+  # relied on a proxy setting that header must now configure the variation
+  # explicitly, as shown above.
 
 
   class Sendfile
     F = ::File
-    SAFE_SENDFILE_VARIATIONS = ['X-Sendfile', 'X-Lighttpd-Send-File']
 
     def initialize(app, variation=nil)
       @app = app
@@ -152,19 +162,11 @@ module Rack
 
     private
 
-    def x_sendfile_type(env)
-      sendfile_type = env['HTTP_X_SENDFILE_TYPE']
-      if SAFE_SENDFILE_VARIATIONS.include?(sendfile_type)
-        sendfile_type
-      elsif sendfile_type
-        env['rack.errors'].puts "Unknown or unsafe x-sendfile variation: #{sendfile_type.inspect}"
-      end
-    end
-
     def variation(env)
-      @variation ||
-        env['sendfile.type'] ||
-        x_sendfile_type(env)
+      # Note: HTTP_X_SENDFILE_TYPE is intentionally NOT read for security reasons.
+      # Attackers could use this header to enable sendfile and leak server paths
+      # or bypass proxy restrictions.
+      @variation || env['sendfile.type']
     end
 
     def x_accel_mapping(env)

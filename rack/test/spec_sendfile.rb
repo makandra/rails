@@ -38,7 +38,7 @@ describe Rack::Sendfile do
     end
   end
 
-  it "does nothing and logs to rack.errors when incorrect X-Sendfile-Type header present" do
+  it "ignores an incorrect X-Sendfile-Type header without logging" do
     io = StringIO.new
     request 'HTTP_X_SENDFILE_TYPE' => 'X-Banana', 'rack.errors' => io do |response|
       response.should.be.ok
@@ -46,7 +46,7 @@ describe Rack::Sendfile do
       response.headers.should.not.include 'X-Sendfile'
 
       io.rewind
-      io.read.should.equal "Unknown or unsafe x-sendfile variation: \"X-Banana\"\n"
+      io.read.should.equal ''
     end
   end
 
@@ -82,12 +82,12 @@ describe Rack::Sendfile do
       response.headers.should.not.include 'X-Sendfile'
 
       io.rewind
-      io.read.should.equal "Unknown or unsafe x-sendfile variation: \"Hello\\nCVE-2025-27111\"\n"
+      io.read.should.equal ''
     end
   end
 
   it "sets X-Sendfile response header and discards body" do
-    request 'HTTP_X_SENDFILE_TYPE' => 'X-Sendfile' do |response|
+    request({}, sendfile_body, 'X-Sendfile') do |response|
       response.should.be.ok
       response.body.should.be.empty
       response.headers['Content-Length'].should.equal '0'
@@ -96,11 +96,47 @@ describe Rack::Sendfile do
   end
 
   it "sets X-Lighttpd-Send-File response header and discards body" do
-    request 'HTTP_X_SENDFILE_TYPE' => 'X-Lighttpd-Send-File' do |response|
+    request({}, sendfile_body, 'X-Lighttpd-Send-File') do |response|
       response.should.be.ok
       response.body.should.be.empty
       response.headers['Content-Length'].should.equal '0'
       response.headers['X-Lighttpd-Send-File'].should.equal File.join(Dir.tmpdir,  "rack_sendfile")
+    end
+  end
+
+  it "sets X-Sendfile response header when the variation is set via sendfile.type" do
+    request 'sendfile.type' => 'X-Sendfile' do |response|
+      response.should.be.ok
+      response.body.should.be.empty
+      response.headers['Content-Length'].should.equal '0'
+      response.headers['X-Sendfile'].should.equal File.join(Dir.tmpdir,  "rack_sendfile")
+    end
+  end
+
+  # Rails LTS: earlier Rails LTS releases still honored these two values from
+  # the request header. Like upstream, the header is now ignored completely.
+  it "does not set X-Sendfile response header when it is set via X-Sendfile-Type" do
+    request 'HTTP_X_SENDFILE_TYPE' => 'X-Sendfile' do |response|
+      response.should.be.ok
+      response.body.should.equal 'Hello World'
+      response.headers.should.not.include 'X-Sendfile'
+    end
+  end
+
+  it "does not set X-Lighttpd-Send-File response header when it is set via X-Sendfile-Type" do
+    request 'HTTP_X_SENDFILE_TYPE' => 'X-Lighttpd-Send-File' do |response|
+      response.should.be.ok
+      response.body.should.equal 'Hello World'
+      response.headers.should.not.include 'X-Lighttpd-Send-File'
+    end
+  end
+
+  it "uses the configured variation regardless of the X-Sendfile-Type header" do
+    request({ 'HTTP_X_SENDFILE_TYPE' => 'X-Lighttpd-Send-File' }, sendfile_body, 'X-Sendfile') do |response|
+      response.should.be.ok
+      response.body.should.be.empty
+      response.headers['X-Sendfile'].should.equal File.join(Dir.tmpdir,  "rack_sendfile")
+      response.headers.should.not.include 'X-Lighttpd-Send-File'
     end
   end
 
@@ -152,7 +188,7 @@ describe Rack::Sendfile do
   end
 
   it 'does nothing when body does not respond to #to_path' do
-    request({ 'HTTP_X_SENDFILE_TYPE' => 'X-Sendfile' }, ['Not a file...']) do |response|
+    request({}, ['Not a file...'], 'X-Sendfile') do |response|
       response.body.should.equal 'Not a file...'
       response.headers.should.not.include 'X-Sendfile'
     end
