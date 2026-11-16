@@ -52,6 +52,19 @@ module ActionView #:nodoc:
 
     def _find_template(original_template_path, format, html_fallback, allow_outside_view_path)
       return original_template_path if original_template_path.respond_to?(:render)
+      template = _lookup_template(original_template_path, format, html_fallback)
+
+      # Rails LTS: Check the file we actually resolved, not the given path. A path
+      # with ".." segments can leave the view path both in the file system fallback
+      # and in ReloadablePath#[], which globs the directory part of the path.
+      if template && (allow_outside_view_path || inside_view_path?(template.filename))
+        return template
+      end
+
+      raise MissingTemplate.new(self, original_template_path, format)
+    end
+
+    def _lookup_template(original_template_path, format, html_fallback)
       template_path = original_template_path.sub(/^\//, '')
 
       each do |load_path|
@@ -79,13 +92,18 @@ module ActionView #:nodoc:
         end
       end
 
-      if File.file?(original_template_path)
-        if allow_outside_view_path || any? { |load_path| original_template_path.start_with?(File.expand_path(load_path)) }
-          return Template.new(original_template_path)
-        end
-      end
+      Template.new(original_template_path) if File.file?(original_template_path)
+    end
 
-      raise MissingTemplate.new(self, original_template_path, format)
+    # Rails LTS: Expand the path before comparing it, so that ".." segments cannot
+    # leave the view path, and compare against the view path plus a separator, so
+    # that a sibling directory like "app/views_backup" does not count as inside.
+    def inside_view_path?(template_path)
+      expanded_template_path = File.expand_path(template_path)
+      any? do |load_path|
+        expanded_load_path = File.expand_path(load_path).chomp(File::SEPARATOR) + File::SEPARATOR
+        expanded_template_path.start_with?(expanded_load_path)
+      end
     end
   end
 end

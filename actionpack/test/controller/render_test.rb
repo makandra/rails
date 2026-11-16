@@ -1634,6 +1634,27 @@ class RenderTest < ActionController::TestCase
     file.unlink
   end
 
+  def test_dynamic_render_with_absolute_path_traversing_out_of_the_view_path
+    file = Tempfile.new('name')
+    file.write "secrets!"
+    file.flush
+    view_path = File.expand_path(FIXTURE_LOAD_PATH)
+    path = view_path + ('/..' * view_path.count('/')) + file.path
+    assert File.file?(path)
+    assert_raises ActionView::MissingTemplate do
+      get :dynamic_render, { :id => path }
+    end
+  ensure
+    file.close
+    file.unlink
+  end
+
+  def test_dynamic_render_with_absolute_path_inside_the_view_path
+    path = File.join(File.expand_path(FIXTURE_LOAD_PATH), 'test/../test/hello_world.erb')
+    get :dynamic_render, { :id => path }
+    assert_equal File.read(path), @response.body
+  end
+
   def test_dynamic_render_file_hash
     path = File.expand_path(File.join(File.dirname(__FILE__), '../fixtures/test/hello_world.erb'))
     assert_raises ArgumentError do
