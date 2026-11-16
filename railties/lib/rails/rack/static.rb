@@ -56,7 +56,9 @@ module Rails
         end
 
         def directory_exist?(path)
-          full_path = File.join(@file_server.root, ::Rack::Utils.unescape(path))
+          # Rails LTS: clean the path here too, or ".." segments let a request
+          # probe for directories outside the public directory (CVE-2014-7818).
+          full_path = File.join(@file_server.root, clean_path_info(::Rack::Utils.unescape(path)))
           File.directory?(full_path) && File.readable?(full_path)
         end
     end

@@ -78,6 +78,13 @@ class RackStaticTest < ActiveSupport::TestCase
     assert_equal get("/nofile"), get(path)
   end
 
+  test "does not betray the existance of directories outside root" do
+    assert File.directory?(File.join(RAILS_ROOT, 'fixtures'))
+    assert !File.exist?(File.join(RAILS_ROOT, 'no_such_dir'))
+    assert_equal get("/../no_such_dir/../.."), get("/../fixtures/../..")
+    assert_equal get("/%2E%2E/no_such_dir/%2E%2E/%2E%2E"), get("/%2E%2E/fixtures/%2E%2E/%2E%2E")
+  end
+
   private
     def get(path)
       Rack::MockRequest.new(App).request("GET", path).body
