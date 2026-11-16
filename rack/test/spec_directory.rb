@@ -46,6 +46,28 @@ describe Rack::Directory do
     res.body.should.include("href='./cgi")
   end
 
+  should "link correctly in subdirectory listings after the CVE-2026-25500 fix" do
+    res = Rack::MockRequest.new(Rack::Lint.new(app)).
+      get("/cgi/")
+
+    res.should.be.ok
+    res.body.should.include("href='/cgi/test'")
+    res.body.should.not.include("href='.//")
+  end
+
+  should "prefix a root-listed file named like a URL scheme with './'" do
+    Dir.mktmpdir do |dir|
+      FileUtils.touch(File.join(dir, "javascript:alert(1)"))
+
+      res = Rack::MockRequest.new(Rack::Lint.new(Rack::Directory.new(dir))).
+        get("/")
+
+      res.should.be.ok
+      res.body.should.include("href='./javascript")
+      res.body.should.not.include("href='javascript")
+    end
+  end
+
   should "not allow directory traversal" do
     res = Rack::MockRequest.new(Rack::Lint.new(app)).
       get("/cgi/../test")

@@ -11,7 +11,7 @@ module Rack
   # If +app+ is not specified, a Rack::File of the same +root+ will be used.
 
   class Directory
-    DIR_FILE = "<tr><td class='name'><a href='./%s'>%s</a></td><td class='size'>%s</td><td class='type'>%s</td><td class='mtime'>%s</td></tr>"
+    DIR_FILE = "<tr><td class='name'><a href='%s'>%s</a></td><td class='size'>%s</td><td class='type'>%s</td><td class='mtime'>%s</td></tr>"
     DIR_PAGE = <<-PAGE
 <html><head>
   <title>%s</title>
@@ -135,7 +135,14 @@ table { width:100%%; }
 
     def each
       show_path = @path.sub(/^#{Regexp.escape(@root)}/,'')
-      files = @files.map{|f| DIR_FILE % f }*"\n"
+      files = @files.map do |url, *rest|
+        # Rails LTS: Prefix relative links with './' so a file name like
+        # 'javascript:...' is never read as a URL scheme (CVE-2026-25500).
+        # Absolute links (below a SCRIPT_NAME or PATH_INFO) cannot be a scheme
+        # and must stay as they are, or the browser resolves './/a/b' to '/a//a/b'.
+        url = "./#{url}" unless url.to_s.start_with?('/')
+        DIR_FILE % [url, *rest]
+      end * "\n"
       page  = DIR_PAGE % [ show_path, show_path , files ]
       page.each_line{|l| yield l }
     end
