@@ -165,11 +165,12 @@ module Mime
       to_s
     end
     
-    # Rails LTS: Like Rails 3.0+, unregistered types have no symbol. Interning
-    # the (attacker-controlled) type string would leak memory on Ruby < 2.2,
-    # which never frees Symbols (incomplete fix for CVE-2016-0751).
+    # Rails LTS: Unlike Rails 3.0+, this interns the string of an unregistered
+    # type, which leaks memory on Ruby < 2.2 when the type comes from a request.
+    # It is kept for compatibility, but the framework itself avoids calling it
+    # on such types (incomplete fix for CVE-2016-0751).
     def to_sym
-      @symbol
+      @symbol || @string.to_sym
     end
 
     def ===(list)
@@ -209,11 +210,11 @@ module Mime
     end
 
     def html?
-      @@html_types.include?(to_sym) || @string =~ /html/
+      symbol_in?(@@html_types) || @string =~ /html/
     end
 
     def browser_generated?
-      @@browser_generated_types.include?(to_sym)
+      symbol_in?(@@browser_generated_types)
     end
 
     def respond_to?(method, include_private = false) #:nodoc:
@@ -225,23 +226,53 @@ module Mime
     attr_reader :string, :synonyms
 
     private
-      # Rails LTS: Unlike upstream, do not treat two different unregistered
-      # types as equal just because both have a nil symbol, and do not intern
-      # String arguments (e.g. from an Accept header) as Symbols.
+      # Rails LTS: The following helpers compare names as Strings where to_sym
+      # would intern the string of an unregistered (possibly attacker-controlled)
+      # type, which Ruby < 2.2 never frees (incomplete fix for CVE-2016-0751).
+
+      # Same as <tt>synonym.to_sym == mime_type.to_sym</tt>.
       def same_symbol?(synonym, mime_type)
-        symbol = synonym.to_sym
-        if symbol.nil?
-          false
-        elsif mime_type.is_a?(String)
-          symbol.to_s == mime_type
+        synonym_name = symbol_name(synonym)
+        mime_type_name = symbol_name(mime_type)
+        if synonym_name && mime_type_name
+          synonym_name == mime_type_name
         else
-          symbol == mime_type.to_sym
+          synonym.to_sym == mime_type.to_sym
+        end
+      end
+
+      # Returns <tt>object.to_sym.to_s</tt> without interning, or nil if unsure.
+      def symbol_name(object)
+        if object.instance_of?(Mime::Type)
+          symbol = object.symbol
+          if symbol.is_a?(Symbol)
+            symbol.to_s
+          elsif symbol.nil? && object.to_s.is_a?(String)
+            object.to_s
+          end
+        elsif object.is_a?(String) || object.is_a?(Symbol)
+          object.to_s
+        end
+      end
+
+      # Same as <tt>set.include?(to_sym)</tt>.
+      def symbol_in?(set)
+        name = symbol_name(self)
+        if name && @symbol.nil?
+          set.any? { |symbol| symbol.is_a?(Symbol) && symbol.to_s == name }
+        else
+          set.include?(to_sym)
         end
       end
 
       def method_missing(method, *args)
         if method.to_s =~ /(\w+)\?$/
-          $1.downcase.to_sym == to_sym
+          method_name, name = $1.downcase, symbol_name(self)
+          if name && @symbol.nil?
+            method_name == name
+          else
+            method_name.to_sym == to_sym
+          end
         else
           super
         end

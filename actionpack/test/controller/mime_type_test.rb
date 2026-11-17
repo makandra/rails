@@ -92,10 +92,22 @@ class MimeTypeTest < Test::Unit::TestCase
     assert Mime::HTML =~ 'application/xhtml+xml'
   end
 
-  def test_unregistered_type_has_no_symbol
-    assert_nil Mime::Type.lookup("x/unregistered").to_sym
-    assert_nil Mime::Type.lookup_by_extension("unregistered").to_sym
+  def test_to_sym
+    assert_equal :"x/unregistered", Mime::Type.lookup("x/unregistered").to_sym
+    assert_equal :unregistered, Mime::Type.lookup_by_extension("unregistered").to_sym
     assert_equal :html, Mime::Type.lookup("text/html").to_sym
+    assert_equal :html, Mime::Type.lookup("application/xhtml+xml").to_sym
+  end
+
+  def test_predicates
+    assert Mime::Type.lookup_by_extension("unregistered").unregistered?
+    assert !Mime::Type.lookup_by_extension("unregistered").html?
+    assert Mime::Type.lookup_by_extension("all").html?
+    assert Mime::Type.lookup_by_extension("text").browser_generated?
+    assert Mime::Type.lookup_by_extension("url_encoded_form").verify_request?
+    assert !Mime::Type.lookup_by_extension("json").verify_request?
+    assert Mime::Type.new("html").html?
+    assert Mime::Type.new("text").browser_generated?
   end
 
   def test_unregistered_types_compare_by_string
@@ -126,7 +138,6 @@ class MimeTypeTest < Test::Unit::TestCase
       assert !type.browser_generated?
       assert !type.verify_request?
       assert !type.json?
-      type.to_sym
     end
   end
 
@@ -156,6 +167,8 @@ class MimeTypeTest < Test::Unit::TestCase
       assert !(type == Mime::ALL)
       assert !type.html?
       assert !type.browser_generated?
+      assert type == extension
+      assert extension == type
     end
   end
 
