@@ -43,6 +43,28 @@ class ErbPatchTest < ActiveSupport::TestCase
     assert_equal "hello 3", Object.new.extend(mod).render
   end
 
+  test "ERB#initialize keeps the keyword parameters of the original" do
+    # Ruby < 2.2 has no Method#super_method, but its ERB has no keywords either
+    if Method.method_defined?(:super_method)
+      keywords = lambda { |method| method.parameters.select { |type, _| type == :key } }
+      original = ERB.allocate.method(:initialize)
+      original = original.super_method until original.owner == ERB
+      assert_equal keywords.call(original), keywords.call(ERB.allocate.method(:initialize))
+    end
+  end
+
+  # Like tilt, haml or highline
+  test "ERB.new accepts the arguments its parameters advertise" do
+    initialize = ERB.instance_method(:initialize)
+    erb = if initialize.respond_to?(:parameters) && initialize.parameters.assoc(:key)
+      ERB.new("<%- 1 -%>\na\n", :trim_mode => "-", :eoutvar => "@buffer")
+    else
+      ERB.new("<%- 1 -%>\na\n", nil, "-", "@buffer")
+    end
+    assert_equal "a\n", erb.result
+    assert_match(/@buffer/, erb.src)
+  end
+
   test "uninitialized ERB cannot call result (CVE-2026-41316)" do
     erb = ERB.allocate
     erb.instance_variable_set(:@src, '"hello"')
