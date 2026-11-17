@@ -60,26 +60,34 @@ class ERB
     else
       # Ruby < 2 does not support `prepend`.
 
-      alias_method :rails_lts_erb_initialize_without_cve_2026_41316, :initialize
-      def initialize(*args, &block)
-        rails_lts_erb_initialize_without_cve_2026_41316(*args, &block)
+      # Rails LTS: Ruby 1.8.7 has no Object#singleton_class. active_support.rb loads this
+      # already, but erb_patch should not depend on that.
+      require 'active_support/core_ext/object/singleton_class' unless Object.method_defined?(:singleton_class)
+
+      # Keep the original methods as UnboundMethods instead of `alias_method`
+      # copies: a Marshal payload can `__send__` any method name to an ERB, and
+      # an alias would be an unguarded way to run @src.
+      initialize_without_guard = instance_method(:initialize)
+      define_method(:initialize) do |*args, &block|
+        initialize_without_guard.bind(self).call(*args, &block)
         @_init = self.class.singleton_class
       end
+      private :initialize
 
-      alias_method :rails_lts_erb_result_without_cve_2026_41316, :result
-      def result(*args, &block)
+      result_without_guard = instance_method(:result)
+      define_method(:result) do |*args, &block|
         unless self.class.singleton_class.equal?(@_init)
           raise ArgumentError, "not initialized"
         end
-        rails_lts_erb_result_without_cve_2026_41316(*args, &block)
+        result_without_guard.bind(self).call(*args, &block)
       end
 
-      alias_method :rails_lts_erb_def_method_without_cve_2026_41316, :def_method
-      def def_method(*args, &block)
+      def_method_without_guard = instance_method(:def_method)
+      define_method(:def_method) do |*args, &block|
         unless self.class.singleton_class.equal?(@_init)
           raise ArgumentError, "not initialized"
         end
-        rails_lts_erb_def_method_without_cve_2026_41316(*args, &block)
+        def_method_without_guard.bind(self).call(*args, &block)
       end
     end
   end

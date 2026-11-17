@@ -25,6 +25,23 @@ class ErbPatchTest < ActiveSupport::TestCase
     Marshal.load(payload)
   end
 
+  # The gadget: Marshal.load(payload).to_s makes the proxy call `erb.__send__(method_name)`.
+  def assert_proxy_send_blocked(method_name)
+    erb = ERB.allocate
+    erb.instance_variable_set(:@src, '$erb_gadget_executed = true; "pwned"')
+    payload = Marshal.dump(ProxyStandIn.new(erb, method_name)).gsub(marshal_symbol(ProxyStandIn.name)) do
+      marshal_symbol(ActiveSupport::Deprecation::DeprecatedInstanceVariableProxy.name)
+    end
+    $erb_gadget_executed = nil
+    ActiveSupport::Deprecation.silence do
+      begin
+        Marshal.load(payload).to_s
+      rescue StandardError
+      end
+    end
+    assert_nil $erb_gadget_executed, "ERB##{method_name} ran @src of an uninitialized ERB"
+  end
+
   def assert_forged_erb_blocked
     $erb_gadget_executed = nil
     ActiveSupport::Deprecation.silence do
@@ -83,5 +100,19 @@ class ErbPatchTest < ActiveSupport::TestCase
 
   test "ERB with a forged init marker cannot call def_method (CVE-2026-41316)" do
     assert_forged_erb_blocked { |erb| erb.def_method(Module.new, 'test_method') }
+  end
+
+  test "uninitialized ERB cannot run code through an unguarded alias (CVE-2026-41316)" do
+    [:rails_lts_erb_initialize_without_cve_2026_41316,
+     :rails_lts_erb_result_without_cve_2026_41316,
+     :rails_lts_erb_def_method_without_cve_2026_41316].each do |method_name|
+      assert_proxy_send_blocked(method_name)
+    end
+  end
+
+  test "uninitialized ERB cannot run code through any of its methods (CVE-2026-41316)" do
+    (ERB.public_instance_methods(false) + ERB.private_instance_methods(false)).each do |method_name|
+      assert_proxy_send_blocked(method_name)
+    end
   end
 end
