@@ -159,6 +159,92 @@ class TextHelperTest < ActionView::TestCase
     )
   end
 
+  def test_highlight_escapes_quotes_in_the_highlighted_phrase
+    assert_equal(
+      "<a href=\"search?q=rails&quot; onclick=&quot;alert(1)\">rails&quot; onclick=&quot;alert(1)</a>",
+      highlight("rails\" onclick=\"alert(1)", "rails\" onclick=\"alert(1)", :highlighter => '<a href="search?q=\1">\1</a>')
+    )
+    assert_equal(
+      "<a title='rails&#39; onclick=&#39;alert(1)'>rails&#39; onclick=&#39;alert(1)</a>",
+      highlight("rails' onclick='alert(1)", "rails' onclick='alert(1)", :highlighter => "<a title='\\1'>\\1</a>")
+    )
+    assert_equal(
+      "<a title=\"rails&quot; onclick=&quot;alert(1)\">rails&quot; onclick=&quot;alert(1)</a>",
+      highlight("rails\" onclick=\"alert(1)", "rails\" onclick=\"alert(1)", '<a title="\0">\0</a>')
+    )
+  end
+
+  def test_highlight_does_not_escape_the_highlighted_phrase_twice
+    assert_equal(
+      "<mark title=\"ruby &amp; rails\">ruby &amp; rails</mark>",
+      highlight("ruby &amp; rails", "ruby &amp; rails", :highlighter => '<mark title="\1">\1</mark>')
+    )
+    assert_equal(
+      "<mark title=\"&quot;rails&#39;\">&quot;rails&#39;</mark>",
+      highlight(h("\"rails'"), h("\"rails'"), :highlighter => '<mark title="\1">\1</mark>')
+    )
+  end
+
+  def test_highlight_with_regexp_groups_in_highlighter
+    assert_equal(
+      "ruby on <i title=\"&quot;rails&quot;\">&quot;rails&quot;</i>",
+      highlight("ruby on \"rails\"", "\"rails\"", :highlighter => '<i title="\1">\0</i>\2')
+    )
+  end
+
+  def test_highlight_with_html_safe_highlighter
+    assert_equal(
+      "<mark title=\"&quot;rails&quot;\">&quot;rails&quot;</mark>",
+      highlight("\"rails\"", "\"rails\"", :highlighter => '<mark title="\1">\1</mark>'.html_safe)
+    )
+  end
+
+  def test_highlight_keeps_html_safe_text_html_safe
+    assert highlight("rails".html_safe, "rails").html_safe?
+    assert !highlight("rails", "rails").html_safe?
+  end
+
+  def test_highlight_does_not_replace_the_end_of_a_tag
+    text = "<img src=\"x\"> onerror=alert(1) a=\" <b>end</b>"
+    assert_equal text, highlight(text, ">", :highlighter => '\1')
+    assert_equal text, highlight(text, "> onerror", :highlighter => '\1')
+    assert_equal text, highlight(text, "\"> onerror", :highlighter => '\1')
+
+    assert_equal "<p>rails</p>", highlight("<p>rails</p>", ">")
+    assert_equal "<p>rails</p>", highlight("<p>rails</p>", ">rails")
+    assert_equal "<p>rails</p>", highlight("<p>rails</p>", "<p>rails")
+
+    assert_equal "<mark>&gt;</mark> 1 <mark>&gt;</mark> 2", highlight("> 1 > 2", ">", :highlighter => '<mark>\1</mark>')
+    assert_equal "<p>1 <mark>&gt;</mark> 2</p>", highlight("<p>1 > 2</p>", ">", :highlighter => '<mark>\1</mark>')
+  end
+
+  if RUBY_VERSION < '1.9'
+    def test_highlight_escapes_quotes_after_invalid_multibyte_chars
+      %w(u s e).each do |kcode|
+        with_kcode kcode do
+          # An invalid multibyte lead byte must not swallow the following quote
+          expected = "x <a title='\xE0&#39; onclick=&#39;alert(1)'>\xE0&#39; onclick=&#39;alert(1)</a> y"
+          actual = highlight("x \xE0' onclick='alert(1) y", "\xE0' onclick='alert(1)", :highlighter => "<a title='\\1'>\\1</a>")
+          # assert_equal's message would choke on the malformed multibyte chars
+          assert expected == actual, "$KCODE=#{kcode}: expected #{expected.dump}, got #{actual.dump}"
+        end
+      end
+    end
+
+    def test_highlight_does_not_replace_the_end_of_a_tag_after_invalid_multibyte_chars
+      text = "x\xE0<img src=x> onerror=alert(1) <b>e</b>"
+      %w(u s e).each do |kcode|
+        with_kcode kcode do
+          # An invalid multibyte lead byte must not swallow the "<" of a tag,
+          # or the ">" that ends the tag would be highlighted (and escaped)
+          actual = highlight(text, ">", :highlighter => '\1')
+          # assert_equal's message would choke on the malformed multibyte chars
+          assert text == actual, "$KCODE=#{kcode}: expected #{text.dump}, got #{actual.dump}"
+        end
+      end
+    end
+  end
+
   def test_excerpt
     assert_equal("...is a beautiful morn...", excerpt("This is a beautiful morning", "beautiful", 5))
     assert_equal("This is a...", excerpt("This is a beautiful morning", "this", 5))

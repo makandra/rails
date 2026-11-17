@@ -7,6 +7,19 @@ module ActionView
     # your views. These helper methods extend ActionView making them callable
     # within your template files.
     module TextHelper
+      # Rails LTS: Splits text into tags and the text between them for #highlight,
+      # and escapes the highlighted phrase like Rails 4.0's ERB::Util.html_escape_once
+      # (TagHelper#escape_once leaves ' unescaped). Match byte-wise on Ruby 1.8, where
+      # an invalid multibyte lead byte would otherwise swallow the "<" of a tag or
+      # the quote after it with $KCODE set.
+      if RUBY_VERSION >= '1.9'
+        HIGHLIGHT_SEGMENT_REGEXP = /<[^>]*|[^<]+/
+        HIGHLIGHT_ESCAPE_REGEXP = /["><']|&(?!([a-zA-Z]+|(#\d+)|(#[xX][\dA-Fa-f]+));)/
+      else
+        HIGHLIGHT_SEGMENT_REGEXP = /<[^>]*|[^<]+/n
+        HIGHLIGHT_ESCAPE_REGEXP = /["><']|&(?!([a-zA-Z]+|(#\d+)|(#[xX][\dA-Fa-f]+));)/n
+      end
+
       # The preferred method of outputting text in your views is to use the
       # <%= "text" %> eRuby syntax. The regular _puts_ and _print_ methods
       # do not operate as expected in an eRuby code block. If you absolutely must
@@ -81,6 +94,14 @@ module ActionView
       # as a single-quoted string with \1 where the phrase is to be inserted (defaults to
       # '<strong class="highlight">\1</strong>')
       #
+      # In the <tt>:highlighter</tt>, the numbered placeholders <tt>\0</tt> to <tt>\9</tt> are
+      # expanded; other +String#sub+ replacement escapes are not. The phrase is HTML escaped,
+      # quotes included.
+      #
+      # WARNING: Put a placeholder only in element content or inside a quoted attribute value.
+      # HTML escaping does not make the phrase safe in an unquoted attribute value, in a URL,
+      # JavaScript or CSS context, or in an attribute whose value is HTML, such as +srcdoc+.
+      #
       # ==== Examples
       #   highlight('You searched for: rails', 'rails')
       #   # => You searched for: <strong class="highlight">rails</strong>
@@ -91,12 +112,12 @@ module ActionView
       #   highlight('You searched for: rails', ['for', 'rails'], :highlighter => '<em>\1</em>')
       #   # => You searched <em>for</em>: <em>rails</em>
       #
-      #   highlight('You searched for: rails', 'rails', :highlighter => '<a href="search?q=\1">\1</a>')
-      #   # => You searched for: <a href="search?q=rails">rails</a>
+      #   highlight('You searched for: rails', 'rails', :highlighter => '<mark title="\1">\1</mark>')
+      #   # => You searched for: <mark title="rails">rails</mark>
       #
       # You can still use <tt>highlight</tt> with the old API that accepts the
       # +highlighter+ as its optional third parameter:
-      #   highlight('You searched for: rails', 'rails', '<a href="search?q=\1">\1</a>')     # => You searched for: <a href="search?q=rails">rails</a>
+      #   highlight('You searched for: rails', 'rails', '<mark title="\1">\1</mark>')     # => You searched for: <mark title="rails">rails</mark>
       def highlight(text, phrases, *args)
         options = args.extract_options!
         unless args.empty?
@@ -107,8 +128,36 @@ module ActionView
         if text.blank? || phrases.blank?
           text
         else
+          # Rails LTS: Port of the fix for GHSA-v6rj-xm57-3p59, including the
+          # segment-wise matching of rails/rails@f2cb36f1bcf (Rails 7.1), which
+          # keeps every match inside the text between two tags. The previous
+          # lookahead let a match span tags, so an escaped match could replace
+          # the ">" of a tag.
           match = Array(phrases).map { |p| Regexp.escape(p) }.join('|')
-          text.gsub(/(#{match})(?!(?:[^<]*?)(?:["'])[^<>]*>)/i, options[:highlighter])
+          pattern = /(#{match})/i
+          # The text after a tag begins with the ">" that closes it. Leave it
+          # in the segment so phrases can see it as context, but keep it out
+          # of the match so the highlighter can't take the place of the ">".
+          pattern_after_tag = /(?!\A)#{pattern}/
+          # Rails LTS: to_str turns a SafeBuffer into a String, so that
+          # Regexp.last_match and $1 work in the gsub blocks below.
+          highlighter = options[:highlighter].to_str
+
+          highlighted = text.to_str.scan(HIGHLIGHT_SEGMENT_REGEXP).each_with_index do |segment, index|
+            if !segment.start_with?("<")
+              segment_pattern = index > 0 ? pattern_after_tag : pattern
+
+              segment.gsub!(segment_pattern) do
+                match_data = Regexp.last_match
+                highlighter.gsub(/\\(\d)/) do
+                  match_data[$1.to_i].to_s.gsub(HIGHLIGHT_ESCAPE_REGEXP) { |special| ERB::Util::HTML_ESCAPE[special] }
+                end
+              end
+            end
+          end.join
+          # Rails LTS: gsub used to return an html_safe text as a SafeBuffer
+          # (before Ruby 3), so keep it html_safe.
+          text.html_safe? ? highlighted.html_safe : highlighted
         end
       end
 
