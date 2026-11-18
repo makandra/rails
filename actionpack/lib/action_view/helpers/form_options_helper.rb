@@ -293,7 +293,8 @@ module ActionView
           text, value = option_text_and_value(element)
           selected_attribute = ' selected="selected"' if option_value_selected?(value, selected)
           disabled_attribute = ' disabled="disabled"' if disabled && option_value_selected?(value, disabled)
-          options << %(<option value="#{html_escape(value.to_s)}"#{selected_attribute}#{disabled_attribute}>#{html_escape(text.to_s)}</option>)
+          # Rails LTS: Escape quotes even in html_safe strings (CVE-2016-6316), like tag_options does
+          options << %(<option value="#{html_escape(value.to_s).gsub(/"/, '&quot;')}"#{selected_attribute}#{disabled_attribute}>#{html_escape(text.to_s)}</option>)
         end
 
         options_for_select.join("\n").html_safe
@@ -384,7 +385,8 @@ module ActionView
       def option_groups_from_collection_for_select(collection, group_method, group_label_method, option_key_method, option_value_method, selected_key = nil)
         collection.inject("") do |options_for_select, group|
           group_label_string = eval("group.#{group_label_method}")
-          options_for_select += "<optgroup label=\"#{html_escape(group_label_string)}\">"
+          # Rails LTS: Escape quotes even in html_safe strings (CVE-2016-6316), like tag_options does
+          options_for_select += "<optgroup label=\"#{html_escape(group_label_string).gsub(/"/, '&quot;')}\">"
           options_for_select += options_from_collection_for_select(eval("group.#{group_method}"), option_key_method, option_value_method, selected_key)
           options_for_select += '</optgroup>'
         end

@@ -188,6 +188,27 @@ class FormOptionsHelperTest < ActionView::TestCase
     )
   end
 
+  def test_option_groups_from_collection_for_select_does_not_honor_html_safe_double_quotes_in_label
+    continents = [ Continent.new(%(" onmouseover="alert(1)).html_safe, [ Country.new("dk", "Denmark") ]) ]
+    assert_equal %(<optgroup label="&quot; onmouseover=&quot;alert(1)"><option value="dk">Denmark</option></optgroup>),
+      option_groups_from_collection_for_select(continents, "countries", "continent_name", "country_id", "country_name")
+  end
+
+  def test_options_for_select_does_not_honor_html_safe_double_quotes_in_value
+    assert_equal %(<option value="&quot; onmouseover=&quot;alert(1)">text</option>),
+      options_for_select([ [ 'text', %(" onmouseover="alert(1)).html_safe ] ])
+  end
+
+  def test_options_for_select_keeps_html_safe_entities_in_value
+    assert_equal %(<option value="1&amp;2">text</option>),
+      options_for_select([ [ 'text', "1&amp;2".html_safe ] ])
+  end
+
+  def test_grouped_options_for_select_does_not_honor_html_safe_double_quotes_in_value
+    assert_equal %(<optgroup label="Group"><option value="&quot; onmouseover=&quot;alert(1)">text</option></optgroup>),
+      grouped_options_for_select([ [ 'Group', [ [ 'text', %(" onmouseover="alert(1)).html_safe ] ] ] ])
+  end
+
   def test_grouped_options_for_select_with_array
     assert_dom_equal(
       "<optgroup label=\"North America\"><option value=\"US\">United States</option>\n<option value=\"Canada\">Canada</option></optgroup><optgroup label=\"Europe\"><option value=\"GB\">Great Britain</option>\n<option value=\"Germany\">Germany</option></optgroup>",
