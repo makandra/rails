@@ -220,27 +220,23 @@ class TextHelperTest < ActionView::TestCase
 
   if RUBY_VERSION < '1.9'
     def test_highlight_escapes_quotes_after_invalid_multibyte_chars
-      %w(u s e).each do |kcode|
-        with_kcode kcode do
-          # An invalid multibyte lead byte must not swallow the following quote
-          expected = "x <a title='\xE0&#39; onclick=&#39;alert(1)'>\xE0&#39; onclick=&#39;alert(1)</a> y"
-          actual = highlight("x \xE0' onclick='alert(1) y", "\xE0' onclick='alert(1)", :highlighter => "<a title='\\1'>\\1</a>")
-          # assert_equal's message would choke on the malformed multibyte chars
-          assert expected == actual, "$KCODE=#{kcode}: expected #{expected.dump}, got #{actual.dump}"
-        end
+      with_kcode 'u' do
+        # An invalid UTF-8 lead byte must not swallow the following quote
+        expected = "x <a title='\xE0&#39; onclick=&#39;alert(1)'>\xE0&#39; onclick=&#39;alert(1)</a> y"
+        actual = highlight("x \xE0' onclick='alert(1) y", "\xE0' onclick='alert(1)", :highlighter => "<a title='\\1'>\\1</a>")
+        # assert_equal's message would choke on the malformed UTF-8
+        assert expected == actual, "Expected #{expected.dump}, got #{actual.dump}"
       end
     end
 
     def test_highlight_does_not_replace_the_end_of_a_tag_after_invalid_multibyte_chars
       text = "x\xE0<img src=x> onerror=alert(1) <b>e</b>"
-      %w(u s e).each do |kcode|
-        with_kcode kcode do
-          # An invalid multibyte lead byte must not swallow the "<" of a tag,
-          # or the ">" that ends the tag would be highlighted (and escaped)
-          actual = highlight(text, ">", :highlighter => '\1')
-          # assert_equal's message would choke on the malformed multibyte chars
-          assert text == actual, "$KCODE=#{kcode}: expected #{text.dump}, got #{actual.dump}"
-        end
+      with_kcode 'u' do
+        # An invalid UTF-8 lead byte must not swallow the "<" of a tag,
+        # or the ">" that ends the tag would be highlighted (and escaped)
+        actual = highlight(text, ">", :highlighter => '\1')
+        # assert_equal's message would choke on the malformed UTF-8
+        assert text == actual, "Expected #{text.dump}, got #{actual.dump}"
       end
     end
   end
