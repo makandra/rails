@@ -801,7 +801,7 @@ Content-Transfer-Encoding: base64\r
 --AaB03x--\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -840,7 +840,7 @@ Content-Transfer-Encoding: base64
 --AaB03x--
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -864,7 +864,7 @@ Content-Transfer-Encoding: base64\r
 --AaB03x--\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -932,7 +932,7 @@ content-disposition: form-data; name="mean"; filename="mean"\r
 --AaB03x--\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -947,7 +947,7 @@ EOF
 content-disposition: form-data; name="huge"; filename="huge"\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -960,7 +960,7 @@ content-disposition: form-data; name="huge"; filename="huge"\r
 foo\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -973,7 +973,7 @@ content-disposition: form-data; name="huge"; filename="huge"\r
 foo\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -991,7 +991,7 @@ foo\r
 --AaB03x--\r
 EOF
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/related, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/related; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
@@ -1015,7 +1015,7 @@ Content-Transfer-Encoding: base64\r
 --AaB03x--\r
 EOF
     env = Rack::MockRequest.env_for("/",
-                          "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                          "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                           "CONTENT_LENGTH" => input.size,
                           :input => input)
     req = Rack::Request.new(env)
@@ -1039,7 +1039,7 @@ content-type: application/octet-stream\r
 EOF
 
         req = Rack::Request.new Rack::MockRequest.env_for("/",
-                          "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                          "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                           "CONTENT_LENGTH" => input.size,
                           :input => input)
 
@@ -1059,7 +1059,7 @@ content-type: application/octet-stream\r
 EOF
 
       req = Rack::Request.new Rack::MockRequest.env_for("/",
-                        "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                        "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                         "CONTENT_LENGTH" => input.size,
                         :input => input)
 
@@ -1082,7 +1082,7 @@ EOF
     rack_input.rewind
 
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
                       "CONTENT_LENGTH" => input.size,
                       :input => rack_input)
 
@@ -1112,7 +1112,7 @@ Content-Transfer-Encoding: base64\r
 EOF
     input.force_encoding("ASCII-8BIT") if input.respond_to? :force_encoding
     res = Rack::MockRequest.new(Rack::Lint.new(app)).get "/",
-      "CONTENT_TYPE" => "multipart/form-data, boundary=AaB03x",
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
       "CONTENT_LENGTH" => input.size.to_s, "rack.input" => StringIO.new(input)
 
     res.should.be.ok

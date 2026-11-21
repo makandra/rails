@@ -120,8 +120,6 @@ describe Rack::Multipart do
     [
       'multipart/form-data; boundary=; boundary=AaB03x',
       'multipart/form-data; boundary=""; boundary=AaB03x',
-      'multipart/form-data; boundary=";boundary=AaB03x"',
-      'multipart/form-data; boundary=",boundary=AaB03x"',
       'multipart/form-data; boundary=;boundary=AaB03x',
       "multipart/form-data; boundary=AaB03x; boundary*=utf-8''Zzz",
       "multipart/form-data; boundary*=utf-8''Zzz; boundary=AaB03x",
@@ -134,6 +132,123 @@ describe Rack::Multipart do
         Rack::Multipart.parse_multipart(env)
       }.should.raise(EOFError)
     end
+  end
+
+  # GHSA-r243-pfwh-7rpx
+  def parse_boundary_or_error(content_type)
+    Rack::Multipart::Parser.parse_boundary(content_type)
+  rescue EOFError
+    :eof_error
+  end
+
+  should "parse multipart upload with parameters after the boundary" do
+    env = multipart_fixture(:content_type_and_no_filename)
+    env["CONTENT_TYPE"] += "; charset=utf-8"
+    env = Rack::MockRequest.env_for("/", env)
+    Rack::Multipart.parse_multipart(env)["text"].should.equal "contents"
+  end
+
+  should "parse a single boundary parameter" do
+    {
+      'multipart/form-data; boundary=AaB03x; charset=utf-8' => 'AaB03x',
+      'multipart/form-data; boundary="AaB03x"; charset=utf-8' => 'AaB03x',
+      'multipart/form-data; boundary="a\"b"' => 'a"b',
+      'multipart/form-data; boundary="a\\\\"' => 'a\\',
+      'multipart/form-data; boundary="a\;"' => 'a;',
+      'multipart/form-data; boundary="AaB03x,1"' => 'AaB03x,1',
+      'multipart/form-data; boundary="AaB03x;1"' => 'AaB03x;1',
+      'multipart/form-data; boundary=AaB03x ; charset=utf-8' => 'AaB03x',
+      'multipart/form-data; x-boundary=other; boundary=AaB03x' => 'AaB03x',
+      'multipart/form-data; foo.boundary=other; boundary=AaB03x' => 'AaB03x',
+      'multipart/form-data; name="x;boundary=other"; boundary=AaB03x' => 'AaB03x',
+      'multipart/form-data; name="a\";boundary=other"; boundary=AaB03x' => 'AaB03x',
+      'multipart/form-data; name=" boundary=other"; boundary=AaB03x' => 'AaB03x',
+      'multipart/form-data;; boundary=AaB03x;' => 'AaB03x',
+      "multipart/form-data;\tboundary=AaB03x" => 'AaB03x',
+      'Multipart/Form-Data; Boundary=AaB03x' => 'AaB03x',
+      %q{multipart/form-data; boundary=!#$%&'*+-.^_`|~09Az} => %q{!#$%&'*+-.^_`|~09Az},
+    }.each do |content_type, boundary|
+      [content_type, parse_boundary_or_error(content_type)].should.equal [content_type, boundary]
+    end
+  end
+
+  should "not use a boundary from a parameter not named boundary" do
+    [
+      nil,
+      'multipart/form-data; x-boundary=other',
+      'multipart/form-data; foo.boundary=other',
+      'multipart/form-data; name="x;boundary=other"',
+      'multipart/form-data; name="a\";boundary=other"',
+      'multipart/form-data; name=" boundary=other"',
+      "multipart/form-data; boundary*=utf-8''Zzz",
+      'multipart/form-data',
+      'multipart/form-data; charset=utf-8',
+      'multipart/',
+      'multipart/ form-data; boundary=AaB03x',
+      'application/x-www-form-urlencoded; boundary=AaB03x',
+      'text/plain; x="multipart/form-data; boundary=AaB03x"',
+    ].each do |content_type|
+      [content_type, parse_boundary_or_error(content_type)].should.equal [content_type, nil]
+    end
+  end
+
+  should "raise an exception for a boundary parameter combined with an RFC 2231 boundary parameter" do
+    [
+      "multipart/form-data; boundary=AaB03x; boundary*=utf-8''Zzz",
+      "multipart/form-data; boundary*=utf-8''Zzz; boundary=AaB03x",
+      'multipart/form-data; boundary=AaB03x; boundary*0=Zz; boundary*1=z',
+      'multipart/form-data; boundary*0=Zz; boundary*1=z; boundary=AaB03x',
+      "multipart/form-data; boundary=AaB03x; boundary*0*=utf-8''Zz; boundary*1=z",
+      'multipart/form-data; BOUNDARY=AaB03x; Boundary*=Zzz',
+      'multipart/form-data; boundary*0=Zz; boundary*1=z',
+    ].each do |content_type|
+      [content_type, parse_boundary_or_error(content_type)].should.equal [content_type, :eof_error]
+    end
+  end
+
+  should "raise an exception for an invalid boundary parameter" do
+    [
+      'multipart/form-data; boundary=',
+      'multipart/form-data; boundary=""',
+      'multipart/form-data; boundary="AaB03x"junk',
+      'multipart/form-data; boundary=a"b',
+      'multipart/form-data; boundary=a,b',
+      "multipart/form-data; boundary=a\0b",
+      'multipart/form-data; boundary= AaB03x',
+      'multipart/form-data; x=boundary=AaB03x',
+      'multipart/form-data; charset=utf-8 boundary=AaB03x',
+      'multipart/form-data, boundary=AaB03x',
+      'multipart/form-data; boundary =AaB03x',
+      'multipart/form-data; boundary',
+      'multipart/form-data; foo; boundary=AaB03x',
+      'multipart/form-data; boundary="AaB03x',
+    ].each do |content_type|
+      [content_type, parse_boundary_or_error(content_type)].should.equal [content_type, :eof_error]
+    end
+  end
+
+  should "parse multipart upload with boundary= inside quoted boundary" do
+    fixture = multipart_fixture(:text, %(",boundary=AaB03x"))
+    body = fixture[:input].read.gsub("--AaB03x", "--,boundary=AaB03x")
+    fixture[:input] = StringIO.new(body)
+    fixture["CONTENT_LENGTH"] = body.size.to_s
+    env = Rack::MockRequest.env_for("/", fixture)
+    params = Rack::Multipart.parse_multipart(env)
+    params["submit-name"].should.equal "Larry"
+    params["submit-name-with-content"].should.equal "Berry"
+    params["files"][:filename].should.equal "file1.txt"
+    params["files"][:tempfile].read.should.equal "contents"
+  end
+
+  should "not parse parts delimited by a truncation of a quoted boundary" do
+    body = "--safe,X\r\ncontent-disposition: form-data; name=\"comment\"\r\n\r\nhello\r\n--safe,X--\r\n" +
+      "--safe\r\ncontent-disposition: form-data; name=\"upload\"; filename=\"shell.php\"\r\n\r\nsmuggled\r\n--safe--\r\n"
+    env = Rack::MockRequest.env_for("/",
+      "CONTENT_TYPE" => 'multipart/form-data; boundary="safe,X"',
+      "CONTENT_LENGTH" => body.size.to_s,
+      :input => StringIO.new(body))
+    params = Rack::Multipart.parse_multipart(env)
+    params.should.equal "comment" => "hello"
   end
 
   should "parse multipart content when content type present but filename is not" do
@@ -646,7 +761,7 @@ Content-Type: image/jpeg\r
     input = File.read(multipart_file("bad_robots"))
 
     req = Rack::Request.new Rack::MockRequest.env_for("/",
-                      "CONTENT_TYPE" => "multipart/form-data, boundary=1yy3laWhgX31qpiHinh67wJXqKalukEUTvqTzmon",
+                      "CONTENT_TYPE" => "multipart/form-data; boundary=1yy3laWhgX31qpiHinh67wJXqKalukEUTvqTzmon",
                       "CONTENT_LENGTH" => input.size,
                       :input => input)
 
