@@ -67,7 +67,10 @@ module Rack
     end
     module_function :unescape
 
-    DEFAULT_SEP = /& */n
+    # Rails LTS: Was /& */n, which allocates regexp backtracking state for
+    # every space after a "&" (GHSA-f7cc-57h7-qrcg). Spaces are now removed
+    # by split_query_string.
+    DEFAULT_SEP = /&/n
 
     class << self
       attr_accessor :key_space_limit
@@ -150,7 +153,7 @@ module Rack
 
       params = KeySpaceConstrainedParams.new
 
-      check_query_string(qs, d).split(d ? /[#{d}] */n : DEFAULT_SEP).each do |p|
+      split_query_string(qs, d).each do |p|
         next if p.empty?
         k, v = p.split('=', 2).map(&unescaper)
         next unless k || v
@@ -173,7 +176,7 @@ module Rack
     def parse_nested_query(qs, d = nil)
       params = KeySpaceConstrainedParams.new
 
-      check_query_string(qs, d).split(d ? /[#{d}] */n : DEFAULT_SEP).each do |p|
+      split_query_string(qs, d).each do |p|
         k, v = p.split('=', 2).map { |s| unescape(s) }
 
         normalize_params(params, k, v)
@@ -186,9 +189,16 @@ module Rack
     def normalize_params(params, name, v = nil, depth = Utils.param_depth_limit)
       raise RangeError if depth <= 0
 
-      name =~ %r(\A[\[\]]*([^\[\]]+)\]*)
-      k = $1 || ''
-      after = $' || ''
+      # Equivalent to name =~ /\A[\[\]]*([^\[\]]+)\]*/ with k = $1 and
+      # after = $', but a quantified regexp allocates backtracking state for
+      # every character matched (GHSA-f7cc-57h7-qrcg), so locate the key with
+      # single character searches instead, which do not backtrack.
+      k = after = ''
+      if name && (start = name.index(/[^\[\]]/))
+        stop = name.index(/[\[\]]/, start) || name.length
+        k = name[start, stop - start]
+        after = name[(name.index(/[^\]]/, stop) || name.length)..-1]
+      end
 
       return if k.empty?
 
@@ -198,8 +208,12 @@ module Rack
         params[k] ||= []
         raise TypeError, "expected Array (got #{params[k].class.name}) for param `#{k}'" unless params[k].is_a?(Array)
         params[k] << v
-      elsif after =~ %r(^\[\]\[([^\[\]]+)\]$) || after =~ %r(^\[\](.+)$)
-        child_key = $1
+      elsif after.start_with?('[]')
+        # Recognize x[][y] (hash inside array) parameters
+        unless after[2, 1] == '[' && after.end_with?(']') && (child_key = after[3, after.length-4]) && !child_key.empty? && !child_key.index('[') && !child_key.index(']')
+          # Handle other nested array parameters
+          child_key = after[2, after.length]
+        end
         params[k] ||= []
         raise TypeError, "expected Array (got #{params[k].class.name}) for param `#{k}'" unless params[k].is_a?(Array)
         if params_hash_type?(params[k].last) && !params[k].last.key?(child_key)
@@ -216,6 +230,21 @@ module Rack
       return params
     end
     module_function :normalize_params
+
+    def split_query_string(qs, d)
+      pairs = check_query_string(qs, d).split(d ? /[#{d}]/n : DEFAULT_SEP)
+
+      # Remove spaces following the separator. A quantified regexp such as
+      # /& */ allocates backtracking state for every space matched
+      # (GHSA-f7cc-57h7-qrcg), so find the first non-space character instead,
+      # which does not backtrack.
+      pairs.each do |pair|
+        pair.slice!(0, pair.index(/[^ ]/) || pair.length) if pair[0, 1] == ' '
+      end
+
+      pairs
+    end
+    module_function :split_query_string
 
     def params_hash_type?(obj)
       obj.kind_of?(KeySpaceConstrainedParams) || obj.kind_of?(Hash)

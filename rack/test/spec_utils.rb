@@ -229,6 +229,111 @@ describe Rack::Utils do
       should.equal "foo" => "bar;foo=quux"
   end
 
+  should "ignore spaces after the separator" do
+    Rack::Utils.parse_query("a=1&   b=2").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1&   b=2").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_query("a=1&   b=2", "&").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1&   b=2", "&").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1;   b=2").should.equal "a" => "1;   b=2"
+    Rack::Utils.parse_nested_query("a=1&   ").should.equal "a" => "1"
+    Rack::Utils.parse_nested_query("a=1&&&b=2").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1& & &b=2").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1&  b[]=2&  b[]=3").should.equal "a" => "1", "b" => ["2", "3"]
+    Rack::Utils.parse_nested_query("a=1;   b=2", ";").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query(";key;", ";,").should.equal "key" => nil
+    Rack::Utils.parse_nested_query(",foo=bar;  ,", ";,").should.equal "foo" => "bar"
+    Rack::Utils.parse_query(",foo=bar;  ,", ";,").should.equal "foo" => "bar"
+    Rack::Utils.parse_nested_query("a=1|   b=2", "|").should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1|   b=2", "|&").should.equal "a" => "1", "b" => "2"
+  end
+
+  should "only ignore spaces, not other whitespace, and only at the start of a pair" do
+    Rack::Utils.parse_nested_query("a=1&\tb=2").should.equal "a" => "1", "\tb" => "2"
+    Rack::Utils.parse_nested_query("a= 1&b=2 ").should.equal "a" => " 1", "b" => "2 "
+    Rack::Utils.parse_nested_query("a=1&b =2").should.equal "a" => "1", "b " => "2"
+  end
+
+  should "ignore spaces before the first pair" do
+    # Spaces were previously only ignored after a separator, so the first
+    # pair kept them. A query string should not contain unencoded spaces.
+    Rack::Utils.parse_nested_query("  a=1").should.equal "a" => "1"
+    Rack::Utils.parse_query("  a=1").should.equal "a" => "1"
+    Rack::Utils.parse_nested_query("  ").should.equal({})
+  end
+
+  should "not allocate regexp backtracking state for spaces after the separator" do
+    # GHSA-f7cc-57h7-qrcg: the separator was matched with /& */n, and the
+    # regexp engine allocates about 48 bytes of backtracking state for every
+    # space matched by the quantifier, so this input used to allocate ~48MB.
+    # Ruby does not account for that memory in GC.stat or ObjectSpace, so the
+    # memory use was verified by measuring the process RSS; this only checks
+    # that the input is still parsed correctly.
+    qs = "a=1&#{' ' * 1_000_000}b=2"
+    Rack::Utils.parse_query(qs).should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query(qs).should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query(qs.tr('&', ';'), ';').should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query(qs, '&').should.equal "a" => "1", "b" => "2"
+    Rack::Utils.parse_nested_query("a=1&#{' ' * 1_000_000}").should.equal "a" => "1"
+  end
+
+  should "not allocate regexp backtracking state for long parameter names" do
+    # GHSA-f7cc-57h7-qrcg: normalize_params matched the name against
+    # /\A[\[\]]*([^\[\]]+)\]*/ and /^\[\](.+)$/, which allocate about 48 bytes
+    # of backtracking state per character matched. As above, this only checks
+    # that the names are still parsed correctly.
+    begin
+      old_limit, Rack::Utils.key_space_limit = Rack::Utils.key_space_limit, 2_000_000
+      name = "x" * 1_000_000
+      Rack::Utils.parse_nested_query("#{name}=1").should.equal name => "1"
+      Rack::Utils.parse_nested_query("a[#{name}]=1").should.equal "a" => {name => "1"}
+      Rack::Utils.parse_nested_query("a[][#{name}]=1").should.equal "a" => [{name => "1"}]
+      Rack::Utils.parse_nested_query("a[]#{name}=1").should.equal "a" => [{name => "1"}]
+      Rack::Utils.parse_nested_query("#{'[' * 1_000_000}=1").should.equal({})
+      Rack::Utils.parse_nested_query("#{'[' * 1_000_000}a=1").should.equal "a" => "1"
+      Rack::Utils.parse_nested_query("a#{']' * 1_000_000}=1").should.equal "a" => "1"
+    ensure
+      Rack::Utils.key_space_limit = old_limit
+    end
+  end
+
+  should "normalize malformed bracket parameter names as before" do
+    Rack::Utils.parse_nested_query("[a]=1").should.equal "a" => "1"
+    Rack::Utils.parse_nested_query("]]a[[=1").should.equal "a" => nil
+    Rack::Utils.parse_nested_query("a]]b=1").should.equal "a" => {"b" => "1"}
+    Rack::Utils.parse_nested_query("a[[b]=1").should.equal "a" => {"b" => "1"}
+    Rack::Utils.parse_nested_query("a[[]]=1").should.equal "a" => nil
+    Rack::Utils.parse_nested_query("[[[a]]]b]]c=1").should.equal "a" => {"b" => {"c" => "1"}}
+    Rack::Utils.parse_nested_query("a[]b=1").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[]][b]=1").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[][]b=1").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[][][c]=1").should.equal "a" => [{"c" => "1"}]
+    Rack::Utils.parse_nested_query("a[][[b]]=1").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[][b]]]=1").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[][b]c=1").should.equal "a" => [{"b" => {"c" => "1"}}]
+    Rack::Utils.parse_nested_query("é[ü]=1").should.equal "é" => {"ü" => "1"}
+    Rack::Utils.parse_nested_query("[=1").should.equal({})
+    Rack::Utils.parse_nested_query("]=1").should.equal({})
+    Rack::Utils.parse_nested_query("[][]=1").should.equal({})
+  end
+
+  should "not allocate regexp backtracking state for brackets in nested parameter names" do
+    # GHSA-f7cc-57h7-qrcg: as above, this only checks that the input is still
+    # parsed correctly.
+    brackets = "[" * 1_000_000
+    Rack::Utils.parse_nested_query("a[][b]=1&a[][#{brackets}=2").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[][b]=1&a[]#{brackets}=2").should.equal "a" => [{"b" => "1"}]
+    brackets = "]" * 1_000_000
+    Rack::Utils.parse_nested_query("a[][b]=1&a[]#{brackets}=2").should.equal "a" => [{"b" => "1"}]
+    Rack::Utils.parse_nested_query("a[]#{brackets}=1&a[]#{brackets}=2").should.equal "a" => [nil, nil]
+  end
+
+  should "not use a quantified separator pattern" do
+    # GHSA-f7cc-57h7-qrcg: a separator pattern such as /& */n allocates
+    # backtracking state for every character matched by the quantifier.
+    sep = Rack::Utils::DEFAULT_SEP
+    (sep.is_a?(Regexp) ? sep.source : sep).should.not.match(/[*+?{]/)
+  end
+
   should "build query strings correctly" do
     Rack::Utils.build_query("foo" => "bar").should.be equal_query_to("foo=bar")
     Rack::Utils.build_query("foo" => ["bar", "quux"]).
