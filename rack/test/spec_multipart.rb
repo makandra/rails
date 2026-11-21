@@ -820,4 +820,162 @@ Content-Type: application/octet-stream;\r
     params["upload"][:filename].should.equal "test\t.txt"
     params["upload"][:type].should.equal 'application/octet-stream; name="file.php"'
   end
+
+  # Rails LTS: our earlier fix unfolded only the content type and filename
+  should "prevents CRLF injection in field names via obs-fold" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Disposition: form-data; name="a\r
+ b"\r
+\r
+x\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params.keys.should.equal ["a b"]
+  end
+
+  # Rails LTS: our earlier fix unfolded only the content type and filename
+  should "prevents CRLF injection in Content-ID field names via obs-fold" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Type: text/plain\r
+Content-ID: a\r
+ b\r
+\r
+x\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/related; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params.keys.should.equal ["a b"]
+  end
+
+  # Rails LTS: Rack 1.x does not fall back to the content type as name, but
+  # cuts the name off at the line break
+  should "prevents CRLF injection in parameter names via a line break inside a quoted name" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Disposition: form-data; name="injected\r
+b"\r
+\r
+payload\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params.keys.should.equal ["injected"]
+    params["injected"].should.equal "payload"
+  end
+
+  # Rails LTS: without a second part that has no name, since Rack 1.x has no
+  # content type fallback for those
+  should "prevents CR injection in content type via a bare CR in Content-Type" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Disposition: form-data; name="upload"; filename="test.txt"\r
+Content-Type: text/plain\rX-Injected: 1\r
+\r
+payload\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params.keys.should.equal ["upload"]
+    params["upload"][:type].should.equal "text/plain"
+  end
+
+  should "prevents LF injection in filenames via a bare LF inside a quoted filename" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Disposition: form-data; name="upload"; filename="test\n.txt"\r
+Content-Type: text/plain\r
+\r
+payload\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    # The quoted filename is rejected, so the part is treated as a plain field.
+    params.keys.should.equal ["upload"]
+    params["upload"].should.equal "payload"
+  end
+
+  should "prevents CRLF injection in filenames via a CRLF inside a quoted filename" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Disposition: form-data; name="upload"; filename="test\r
+.txt"\r
+Content-Type: text/plain\r
+\r
+payload\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    # The quoted filename is rejected, so the part is treated as a plain field.
+    params.keys.should.equal ["upload"]
+    params["upload"].should.equal "payload"
+  end
+
+  # Rails LTS: RFC2183 (and with it DISPPARM) only matches a Content-Disposition
+  # line that ends in a bare LF; a CRLF-terminated one goes through BROKEN
+  should "prevents CR injection in filenames via a bare CR inside a quoted filename on an LF-terminated line" do
+    data = <<-EOF.dup
+--AaB03x\r
+Content-Disposition: form-data; name="upload"; filename="a\rb"
+Content-Type: text/plain\r
+\r
+payload\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    # The quoted filename is rejected, so the part is treated as a plain field.
+    params.keys.should.equal ["upload"]
+    params["upload"].should.equal "payload"
+  end
 end

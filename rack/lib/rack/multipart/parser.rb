@@ -143,12 +143,15 @@ module Rack
             @buf.slice!(0, 2)          # Second \r\n
 
             update_retained_size(head.bytesize)
-            content_type = head[MULTIPART_CONTENT_TYPE, 1]
-            content_type.gsub!(OBS_UNFOLD, '\1') if content_type
+            # Rails LTS: Implement OBS unfolding (RFC 5322 Section 2.2.3) once,
+            # on a copy, before content type, name and filename are extracted
+            # by regex. The raw head is kept for :head.
+            unfolded_head = head.gsub(OBS_UNFOLD, '\1')
+            content_type = unfolded_head[MULTIPART_CONTENT_TYPE, 1]
 
-            name = get_name(head)
+            name = get_name(unfolded_head)
 
-            filename = get_filename(head)
+            filename = get_filename(unfolded_head)
 
             if filename
               body = Tempfile.new("RackMultipart")
@@ -189,7 +192,6 @@ module Rack
 
       def get_filename(head)
         filename = nil
-        head = head.gsub(OBS_UNFOLD, '\1') if head
         if head =~ RFC2183
           filename = Hash[head.scan(DISPPARM)]['filename']
           filename = $1 if filename and filename =~ /^"(.*)"$/
