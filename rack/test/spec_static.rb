@@ -64,6 +64,29 @@ describe Rack::Static do
     res.body.should == "Hello World"
   end
 
+  it "calls down the chain if the decoded path is not valid UTF-8" do
+    paths = ["/%ff"]
+    # Ruby 1.8 has no encodings, so there Rack::File serves (404s) these
+    paths += ["/cgi/%ff", "/cgi/%c0%ae%c0%ae/test"] if "".respond_to?(:valid_encoding?)
+    paths.each do |path|
+      res = @request.get(path)
+      res.should.be.ok
+      res.body.should == "Hello World"
+    end
+  end
+
+  it "calls down the chain if the path has an invalid %-encoding" do
+    app = static(DummyApp.new, OPTIONS)
+    ["/%zz", "/cgi/%zz", "/cgi/%"].each do |path|
+      # MockRequest refuses to build such a URI, but servers pass it through
+      env = Rack::MockRequest.env_for("/")
+      env["PATH_INFO"] = path
+      res = Rack::MockResponse.new(*app.call(env))
+      res.should.be.ok
+      res.body.should == "Hello World"
+    end
+  end
+
   it "calls index file when requesting root in the given folder" do
     res = @static_request.get("/")
     res.should.be.ok

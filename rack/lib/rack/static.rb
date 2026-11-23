@@ -112,7 +112,18 @@ module Rack
 
     def call(env)
       path = env["PATH_INFO"]
-      actual_path = Utils.clean_path_info(Utils.unescape(path))
+      # Rails LTS: A path that cannot be decoded (a malformed %-escape, or
+      # bytes that are not valid in the string's encoding) cannot name a static
+      # file. Pass it to the app, as upstream Rack does, instead of raising.
+      actual_path = begin
+        Utils.unescape(path)
+      rescue ArgumentError
+        nil
+      end
+      if actual_path.nil? || (actual_path.respond_to?(:valid_encoding?) && !actual_path.valid_encoding?)
+        return @app.call(env)
+      end
+      actual_path = Utils.clean_path_info(actual_path)
 
       if can_serve(actual_path)
         env["PATH_INFO"] = (path =~ /\/$/ ? path + @index : @urls[path]) if overwrite_file_path(path)
