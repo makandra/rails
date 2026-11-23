@@ -8,32 +8,32 @@ GIT
 PATH
   remote: .
   specs:
-    actionmailer (2.3.18.65)
-      actionpack (= 2.3.18.65)
-    actionpack (2.3.18.65)
-      activesupport (= 2.3.18.65)
+    actionmailer (2.3.18.66)
+      actionpack (= 2.3.18.66)
+    actionpack (2.3.18.66)
+      activesupport (= 2.3.18.66)
       rack (< 1.5)
-    activerecord (2.3.18.65)
-      activesupport (= 2.3.18.65)
-    activeresource (2.3.18.65)
-      activesupport (= 2.3.18.65)
-    activesupport (2.3.18.65)
-    rails (2.3.18.65)
-      actionmailer (= 2.3.18.65)
-      actionpack (= 2.3.18.65)
-      activerecord (= 2.3.18.65)
-      activeresource (= 2.3.18.65)
-      activesupport (= 2.3.18.65)
-      railties (= 2.3.18.65)
-    railties (2.3.18.65)
-      actionpack (= 2.3.18.65)
-      activesupport (= 2.3.18.65)
+    activerecord (2.3.18.66)
+      activesupport (= 2.3.18.66)
+    activeresource (2.3.18.66)
+      activesupport (= 2.3.18.66)
+    activesupport (2.3.18.66)
+    rails (2.3.18.66)
+      actionmailer (= 2.3.18.66)
+      actionpack (= 2.3.18.66)
+      activerecord (= 2.3.18.66)
+      activeresource (= 2.3.18.66)
+      activesupport (= 2.3.18.66)
+      railties (= 2.3.18.66)
+    railties (2.3.18.66)
+      actionpack (= 2.3.18.66)
+      activesupport (= 2.3.18.66)
       rake (>= 0.8.3)
 
 PATH
   remote: rack
   specs:
-    rack (1.4.7.34)
+    rack (1.4.7.35)
 
 GEM
   remote: https://rubygems.org/
