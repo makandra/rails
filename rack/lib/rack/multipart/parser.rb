@@ -285,7 +285,9 @@ module Rack
       def get_filename(head)
         filename = nil
         if head =~ RFC2183
-          filename = Hash[head.scan(DISPPARM)]['filename']
+          # Rails LTS: scan only the Content-Disposition line RFC2183 matched, not other
+          # header lines, and compare parameter names case-insensitively, as BROKEN does.
+          filename = Hash[$&.scan(DISPPARM).map { |k, v| [k.downcase, v] }]['filename']
           filename = $1 if filename and filename =~ /^"(.*)"$/
         elsif head =~ BROKEN
           filename = $1

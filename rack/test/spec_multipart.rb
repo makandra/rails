@@ -637,6 +637,68 @@ describe Rack::Multipart do
     params["files"][:tempfile].read.should.equal "contents"
   end
 
+  should "parse multipart upload with filename containing ;filename=" do
+    data = <<-EOF
+--AaB03x\r
+Content-Disposition: form-data; name="files"; filename="invoice.pdf; filename=run.exe;.pdf"\r
+Content-Type: text/plain\r
+\r
+contents\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params["files"][:filename].should.equal "invoice.pdf; filename=run.exe;.pdf"
+  end
+
+  should "only read the filename from the Content-Disposition header" do
+    data = <<-EOF
+--AaB03x\r
+Content-Disposition: form-data; name="files"; filename="file1.txt"\r
+; filename="other.exe"\r
+X-Other: x; filename="other.exe"\r
+Content-Type: text/plain\r
+\r
+contents\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params["files"][:filename].should.equal "file1.txt"
+  end
+
+  should "parse the filename parameter case-insensitively" do
+    data = <<-EOF
+--AaB03x\r
+Content-Disposition: form-data; name="files"; FileName="file1.txt"\r
+Content-Type: text/plain\r
+\r
+contents\r
+--AaB03x--\r
+    EOF
+
+    options = {
+      "CONTENT_TYPE" => "multipart/form-data; boundary=AaB03x",
+      "CONTENT_LENGTH" => data.length.to_s,
+      :input => StringIO.new(data)
+    }
+    env = Rack::MockRequest.env_for("/", options)
+    params = Rack::Multipart.parse_multipart(env)
+    params["files"][:filename].should.equal "file1.txt"
+  end
+
   should "not include file params if no file was selected" do
     env = Rack::MockRequest.env_for("/", multipart_fixture(:none))
     params = Rack::Multipart.parse_multipart(env)

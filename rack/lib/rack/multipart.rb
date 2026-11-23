@@ -18,7 +18,10 @@ module Rack
     CONDISP = /Content-Disposition:(?>\s*)(?>#{TOKEN})(?>\s*)/i
     # Rails LTS: quoted strings may not contain a raw CR or LF. Folded header lines are
     # unfolded before matching, so any remaining line break is a header terminator.
-    DISPPARM = /;\s*(#{TOKEN})=("(?:\\"|[^"\r\n])*"|#{TOKEN})/
+    # Rails LTS: the trailing [ \t]*\r? lets RFC2183 match a header line ending in CRLF.
+    # Without it, every filename fell through to the greedy BROKEN. Upstream Rack 2.2
+    # uses \s*, which can also run on into the next header line.
+    DISPPARM = /;\s*(#{TOKEN})=("(?:\\"|[^"\r\n])*"|#{TOKEN})[ \t]*\r?/
     RFC2183 = /^#{CONDISP}(#{DISPPARM})+$/i
     VALUE = /"(?:\\"|[^"\r\n])*"|#{TOKEN}/
     BROKEN = /^#{CONDISP}.*;\s*filename=(#{VALUE})/i
