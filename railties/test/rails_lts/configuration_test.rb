@@ -11,6 +11,7 @@ class RailsLtsConfigurationTest < ActiveSupport::TestCase
     assert_equal false, configuration.strict_unambiguous_table_names
     assert_equal false, configuration.allow_strings_for_polymorphic_paths
     assert_equal false, configuration.cast_integers_on_mysql_string_columns
+    assert_equal false, configuration.vary_negotiated_responses
   end
 
   test 'hardened defaults' do
@@ -21,11 +22,22 @@ class RailsLtsConfigurationTest < ActiveSupport::TestCase
     assert_equal true, configuration.strict_unambiguous_table_names
     assert_equal false, configuration.allow_strings_for_polymorphic_paths
     assert_equal true, configuration.cast_integers_on_mysql_string_columns
+    assert_equal true, configuration.vary_negotiated_responses
   end
 
   test 'disabling one option' do
     configuration = RailsLts::Configuration.new(:default => :hardened, :allow_strings_for_polymorphic_paths => true)
     assert_equal true, configuration.allow_strings_for_polymorphic_paths
+  end
+
+  test 'disabling vary_negotiated_responses' do
+    configuration = RailsLts::Configuration.new(:default => :hardened, :vary_negotiated_responses => false)
+    assert_equal false, configuration.vary_negotiated_responses
+  end
+
+  test 'enabling vary_negotiated_responses' do
+    configuration = RailsLts::Configuration.new(:default => :compatible, :vary_negotiated_responses => true)
+    assert_equal true, configuration.vary_negotiated_responses
   end
 
 end

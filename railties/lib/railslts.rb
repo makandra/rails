@@ -31,6 +31,10 @@ module RailsLts
 
     attr_accessor :cast_integers_on_mysql_string_columns
 
+    # Adds the request headers used for format negotiation to +Vary+ on
+    # rendered responses, see ActionController::Base#render_with_vary_header.
+    attr_accessor :vary_negotiated_responses
+
     def self.prepare(rails_lts_options)
       RailsLts.configuration = new(rails_lts_options)
       after_prepare
@@ -81,6 +85,7 @@ module RailsLts
         self.strict_unambiguous_table_names = true
         self.allow_strings_for_polymorphic_paths = false
         self.cast_integers_on_mysql_string_columns = true
+        self.vary_negotiated_responses = true
       when :compatible
         self.disable_json_parsing = false
         self.disable_xml_parsing = false
@@ -88,6 +93,7 @@ module RailsLts
         self.strict_unambiguous_table_names = false
         self.allow_strings_for_polymorphic_paths = false
         self.cast_integers_on_mysql_string_columns = false
+        self.vary_negotiated_responses = false
       end
     end
 

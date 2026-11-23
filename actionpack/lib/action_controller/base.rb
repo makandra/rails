@@ -987,11 +987,27 @@ module ActionController #:nodoc:
         end
       end
 
+      # Rails LTS: Rails 2.3 never sets +Vary+ for a format negotiated from request
+      # headers, so a shared cache may serve a response rendered for one +Accept+ or
+      # +X-Requested-With+ to a client expecting another format (GHSA-r9jg-fmfx-2gv6).
+      # Backports the +Vary+ handling of Rails 6.0 with that fix, but only when enabled
+      # with the +vary_negotiated_responses+ option of rails_lts_options (on by default
+      # for :hardened), as it changes how responses are cached.
+      def render_with_vary_header(options = nil, extra_options = {}, &block) #:nodoc:
+        result = render_without_vary_header(options, extra_options, &block)
+        set_vary_header if vary_negotiated_responses?
+        result
+      end
+      alias_method_chain :render, :vary_header
+
       # Renders according to the same rules as <tt>render</tt>, but returns the result in a string instead
       # of sending it as the response body to the browser.
       def render_to_string(options = nil, &block) #:doc:
+        vary_header = response.headers['Vary'] # Rails LTS: see #render_with_vary_header
         render(options, &block)
       ensure
+        # Rails LTS: like in Rails 6.0, render_to_string does not add to Vary.
+        restore_vary_header(vary_header) if vary_negotiated_responses?
         response.content_type = nil
         erase_render_results
         reset_variables_added_to_assigns
@@ -1281,6 +1297,33 @@ module ActionController #:nodoc:
             else           text.to_s
           end
         end
+      end
+
+      # Rails LTS: see #render_with_vary_header
+      def set_vary_header
+        if request.should_apply_vary_header?
+          vary_headers = response.headers['Vary'].to_s.split(",").map { |header| header.strip }.reject { |header| header.blank? }
+
+          unless vary_headers.include?("*")
+            request.vary_headers.each do |header|
+              vary_headers << header unless vary_headers.any? { |existing| existing.casecmp(header) == 0 }
+            end
+            response.headers['Vary'] = vary_headers.join(", ")
+          end
+        end
+      end
+
+      def restore_vary_header(vary_header)
+        if vary_header
+          response.headers['Vary'] = vary_header
+        else
+          response.headers.delete('Vary')
+        end
+      end
+
+      def vary_negotiated_responses?
+        defined?(RailsLts) && RailsLts.respond_to?(:configuration) &&
+          RailsLts.configuration && RailsLts.configuration.vary_negotiated_responses
       end
 
       def validate_render_arguments(options, extra_options, has_block)

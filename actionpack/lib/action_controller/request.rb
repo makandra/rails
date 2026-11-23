@@ -201,6 +201,28 @@ module ActionController
       parameters[:format]
     end
 
+    # Rails LTS: backport of the +Vary+ handling of Rails 6.0 (rails/rails@5745a3c0928)
+    # with the fix for GHSA-r9jg-fmfx-2gv6 (rails/rails@b58c107abe9c), adapted to how
+    # Rails 2.3 negotiates formats (see #format, #accepts and #template_format). Used
+    # only when the +vary_negotiated_responses+ option of rails_lts_options is enabled.
+    def should_apply_vary_header? # :nodoc:
+      # A blank format parameter (?format=) still leaves the format to the Accept
+      # header, see ActionController::MimeResponds::Responder#initialize.
+      parameters[:format].blank?
+    end
+
+    def vary_headers # :nodoc:
+      if ActionController::Base.use_accept_header
+        headers = ["Accept", "X-Requested-With"]
+        # Without an Accept header, #accepts falls back to the Content-Type, also for
+        # requests that are not XHR.
+        headers.insert(1, "Content-Type") if @env['HTTP_ACCEPT'].to_s.strip.empty?
+        headers
+      else
+        ["X-Requested-With"]
+      end
+    end
+
     # Returns true if the request's "X-Requested-With" header contains
     # "XMLHttpRequest". (The Prototype Javascript library sends this header with
     # every Ajax request.)
